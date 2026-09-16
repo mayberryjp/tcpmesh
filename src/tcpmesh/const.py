@@ -1,11 +1,4 @@
-
-VERSION="v1.0.2"
-ENTITIES = {
-    "measurement": {"state_class": "measurement", "unit_of_measurement": "ms", "device_class": None},
-    "connectivity": {"device_class": "connectivity",  "unit_of_measurement": None, "state_class": None}
-}
-
-# Add to const.py
+VERSION = "v1.0.2"
 ENTITIES = {
     "measurement": {
         "device_class": None,

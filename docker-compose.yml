@@ -1,0 +1,17 @@
+services:
+  tcpmesh:
+    image: docker.io/mayberry4477/tcpmeshdaemon:latest
+    container_name: tcpmeshdaemon
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Tokyo
+      MQTT_HOST: 192.168.49.80
+      MQTT_USERNAME: frigate
+      MQTT_PASSWORD: changeme
+      LISTEN_ADDRESS: 192.168.49.80
+      LISTEN_PORT: "55554"
+      LOCAL_SITE_NAME: Farm
+      PEERS: Office=192.168.150.2:55554
+      HELLO_INTERVAL: "300"
+      LOG_LEVEL: INFO

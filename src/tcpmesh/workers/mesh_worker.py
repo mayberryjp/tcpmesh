@@ -1,0 +1,43 @@
+"""TCP mesh worker entrypoint."""
+
+from tcpmesh.config import settings
+from tcpmesh.const import VERSION
+from tcpmesh.logging import configure_logging, get_logger
+from tcpmesh.mesh import MQTTClient, TCPMeshDaemon, initialize_peer_sensor, parse_peers
+
+
+def main() -> None:
+    """Configure logging, connect to MQTT, and run the mesh daemon."""
+    configure_logging(settings.log_level)
+    logger = get_logger("tcpmesh")
+
+    logger.info("Starting TCP Mesh Daemon %s", VERSION)
+    logger.info("Configuration:")
+    logger.info("  MQTT_HOST: %s", settings.mqtt_host)
+    logger.info("  MQTT_USERNAME: %s", settings.mqtt_username)
+    logger.info("  LISTEN_ADDRESS: %s", settings.listen_address)
+    logger.info("  LISTEN_PORT: %s", settings.listen_port)
+    logger.info("  LOCAL_SITE_NAME: %s", settings.local_site_name)
+    logger.info("  PEERS: %s", settings.peers)
+
+    mqtt_client = MQTTClient(logger)
+    if not mqtt_client.connected:
+        logger.critical("Failed to connect to MQTT broker. Exiting.")
+        return
+
+    try:
+        parsed_peers = parse_peers(settings.peers)
+        peers = [(host, port) for _, host, port in parsed_peers]
+        for name, host, port in parsed_peers:
+            mqtt_client.peer_names[(host, port)] = name
+        for name, host, port in parsed_peers:
+            initialize_peer_sensor(name, host, port, mqtt_client)
+        daemon = TCPMeshDaemon(settings.listen_address, settings.listen_port, peers, mqtt_client)
+        daemon.start()
+    except KeyboardInterrupt:
+        logger.info("Shutting down...")
+    except Exception:
+        logger.exception("FATAL ERROR")
+    finally:
+        mqtt_client.disconnect_persistent()
+        logger.info("MQTT client disconnected")

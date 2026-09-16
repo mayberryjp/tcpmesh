@@ -1,0 +1,23 @@
+"""Application configuration via Pydantic settings."""
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Runtime configuration sourced from environment variables."""
+
+    model_config = SettingsConfigDict(extra="ignore")
+
+    mqtt_host: str = Field("localhost", validation_alias="MQTT_HOST")
+    mqtt_username: str = Field("username", validation_alias="MQTT_USERNAME")
+    mqtt_password: str = Field("password", validation_alias="MQTT_PASSWORD")
+    listen_address: str = Field("0.0.0.0", validation_alias="LISTEN_ADDRESS")  # nosec B104
+    listen_port: int = Field(55555, validation_alias="LISTEN_PORT")
+    peers: str = Field("peer1=192.168.49.80:55555", validation_alias="PEERS")
+    local_site_name: str = Field("local", validation_alias="LOCAL_SITE_NAME")
+    hello_interval: int = Field(300, validation_alias="HELLO_INTERVAL")
+    log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
+
+
+settings = Settings()

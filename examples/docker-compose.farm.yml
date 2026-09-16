@@ -1,0 +1,18 @@
+services:
+  tcpmesh:
+    image: docker.io/mayberry4477/tcpmeshdaemon:latest
+    container_name: tcpmeshdaemon
+    restart: unless-stopped
+    ports:
+      - "55555:55555"
+    environment:
+      TZ: Asia/Tokyo
+      MQTT_HOST: 10.3.10.2
+      MQTT_USERNAME: frigate
+      MQTT_PASSWORD: changeme
+      LISTEN_ADDRESS: 0.0.0.0
+      LISTEN_PORT: "55555"
+      LOCAL_SITE_NAME: Farm
+      PEERS: Office=10.2.10.2:55555,House=10.1.10.2:55555,Azure=192.168.4.4:55555,Codex=10.2.10.3:55555,Quant=10.2.10.4:55555
+      HELLO_INTERVAL: "300"
+      LOG_LEVEL: INFO
