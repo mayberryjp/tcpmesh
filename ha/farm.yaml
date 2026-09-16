@@ -1,0 +1,69 @@
+type: entities
+title: Intranet Status
+state_color: false
+entities:
+  - entity: binary_sensor.connection_from_farm_to_azure
+    type: custom:multiple-entity-row
+    name: Azure
+    show_state: false
+    state_color: true
+    secondary_info: last-updated
+    entities:
+      - entity: binary_sensor.connection_from_farm_to_azure
+        name: Status
+      - entity: sensor.latency_from_farm_to_azure
+        name: RTT
+      - entity: sensor.disconnects_from_farm_to_azure
+        name: Disconnects
+  - entity: binary_sensor.connection_from_farm_to_codex
+    type: custom:multiple-entity-row
+    name: Codex
+    show_state: false
+    state_color: true
+    secondary_info: last-updated
+    entities:
+      - entity: binary_sensor.connection_from_farm_to_codex
+        name: Status
+      - entity: sensor.latency_from_farm_to_codex
+        name: RTT
+      - entity: sensor.disconnects_from_farm_to_codex
+        name: Disconnects
+  - entity: binary_sensor.connection_from_farm_to_house
+    type: custom:multiple-entity-row
+    name: House
+    show_state: false
+    state_color: true
+    secondary_info: last-updated
+    entities:
+      - entity: binary_sensor.connection_from_farm_to_house
+        name: Status
+      - entity: sensor.latency_from_farm_to_house
+        name: RTT
+      - entity: sensor.disconnects_from_farm_to_house
+        name: Disconnects
+  - entity: binary_sensor.connection_from_farm_to_office
+    type: custom:multiple-entity-row
+    name: Office
+    show_state: false
+    state_color: true
+    secondary_info: last-updated
+    entities:
+      - entity: binary_sensor.connection_from_farm_to_office
+        name: Status
+      - entity: sensor.latency_from_farm_to_office
+        name: RTT
+      - entity: sensor.disconnects_from_farm_to_office
+        name: Disconnects
+  - entity: binary_sensor.connection_from_farm_to_quant
+    type: custom:multiple-entity-row
+    name: Quant
+    show_state: false
+    state_color: true
+    secondary_info: last-updated
+    entities:
+      - entity: binary_sensor.connection_from_farm_to_quant
+        name: Status
+      - entity: sensor.latency_from_farm_to_quant
+        name: RTT
+      - entity: sensor.disconnects_from_farm_to_quant
+        name: Disconnects
