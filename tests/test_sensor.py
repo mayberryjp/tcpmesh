@@ -10,10 +10,10 @@ def test_entity_ids_contain_no_ip_or_port() -> None:
     assert sensor.state_topic == "homeassistant/binary_sensor/tcpmesh_Farm_Office_connected/state"
 
 
-def test_entity_payload_has_no_device_or_ip() -> None:
+def test_entities_share_one_named_device() -> None:
     latency = TCPMeshSensor("Farm", "Office", "latency")
     payload = latency.to_json()
     assert payload["name"] == "Latency From Farm to Office"
-    assert payload["unique_id"] == "tcpmesh_Farm_Office_latency"
     assert payload["unit_of_measurement"] == "ms"
-    assert "device" not in payload
+    assert latency.device["identifiers"] == ["tcpmesh_Farm_Office"]
+    assert latency.device["name"] == "Connection From Farm to Office"

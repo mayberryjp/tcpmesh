@@ -155,12 +155,19 @@ class TCPMeshSensor:
         self.unit_of_measurement = entity["unit_of_measurement"]
         self.state_class = entity["state_class"]
 
+        # All entities for a peer share one device so they group together in HA.
+        self.device: dict[str, object] = {
+            "identifiers": [slug],
+            "name": f"Connection From {site_name} to {peer_name}",
+        }
+
     def to_json(self) -> dict[str, object]:
         """Serialize this entity into a Home Assistant MQTT discovery payload."""
         payload: dict[str, object] = {
             "name": self.name,
             "state_topic": self.state_topic,
             "unique_id": self.unique_id,
+            "device": self.device,
         }
 
         if self.device_class:

@@ -2,68 +2,68 @@ type: entities
 title: Intranet Status
 state_color: false
 entities:
-  - entity: binary_sensor.connection_from_office_to_azure
+  - entity: binary_sensor.connection_from_office_to_azure_connection_from_office_to_azure
     type: custom:multiple-entity-row
     name: Azure
     show_state: false
     state_color: true
     secondary_info: last-updated
     entities:
-      - entity: binary_sensor.connection_from_office_to_azure
+      - entity: binary_sensor.connection_from_office_to_azure_connection_from_office_to_azure
         name: Status
-      - entity: sensor.latency_from_office_to_azure
+      - entity: sensor.connection_from_office_to_azure_latency_from_office_to_azure
         name: RTT
-      - entity: sensor.disconnects_from_office_to_azure
+      - entity: sensor.connection_from_office_to_azure_disconnects_from_office_to_azure
         name: Disconnects
-  - entity: binary_sensor.connection_from_office_to_codex
+  - entity: binary_sensor.connection_from_office_to_codex_connection_from_office_to_codex
     type: custom:multiple-entity-row
     name: Codex
     show_state: false
     state_color: true
     secondary_info: last-updated
     entities:
-      - entity: binary_sensor.connection_from_office_to_codex
+      - entity: binary_sensor.connection_from_office_to_codex_connection_from_office_to_codex
         name: Status
-      - entity: sensor.latency_from_office_to_codex
+      - entity: sensor.connection_from_office_to_codex_latency_from_office_to_codex
         name: RTT
-      - entity: sensor.disconnects_from_office_to_codex
+      - entity: sensor.connection_from_office_to_codex_disconnects_from_office_to_codex
         name: Disconnects
-  - entity: binary_sensor.connection_from_office_to_farm
+  - entity: binary_sensor.connection_from_office_to_farm_connection_from_office_to_farm
     type: custom:multiple-entity-row
     name: Farm
     show_state: false
     state_color: true
     secondary_info: last-updated
     entities:
-      - entity: binary_sensor.connection_from_office_to_farm
+      - entity: binary_sensor.connection_from_office_to_farm_connection_from_office_to_farm
         name: Status
-      - entity: sensor.latency_from_office_to_farm
+      - entity: sensor.connection_from_office_to_farm_latency_from_office_to_farm
         name: RTT
-      - entity: sensor.disconnects_from_office_to_farm
+      - entity: sensor.connection_from_office_to_farm_disconnects_from_office_to_farm
         name: Disconnects
-  - entity: binary_sensor.connection_from_office_to_house
+  - entity: binary_sensor.connection_from_office_to_house_connection_from_office_to_house
     type: custom:multiple-entity-row
     name: House
     show_state: false
     state_color: true
     secondary_info: last-updated
     entities:
-      - entity: binary_sensor.connection_from_office_to_house
+      - entity: binary_sensor.connection_from_office_to_house_connection_from_office_to_house
         name: Status
-      - entity: sensor.latency_from_office_to_house
+      - entity: sensor.connection_from_office_to_house_latency_from_office_to_house
         name: RTT
-      - entity: sensor.disconnects_from_office_to_house
+      - entity: sensor.connection_from_office_to_house_disconnects_from_office_to_house
         name: Disconnects
-  - entity: binary_sensor.connection_from_office_to_quant
+  - entity: binary_sensor.connection_from_office_to_quant_connection_from_office_to_quant
     type: custom:multiple-entity-row
     name: Quant
     show_state: false
     state_color: true
     secondary_info: last-updated
     entities:
-      - entity: binary_sensor.connection_from_office_to_quant
+      - entity: binary_sensor.connection_from_office_to_quant_connection_from_office_to_quant
         name: Status
-      - entity: sensor.latency_from_office_to_quant
+      - entity: sensor.connection_from_office_to_quant_latency_from_office_to_quant
         name: RTT
-      - entity: sensor.disconnects_from_office_to_quant
+      - entity: sensor.connection_from_office_to_quant_disconnects_from_office_to_quant
         name: Disconnects

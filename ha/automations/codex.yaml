@@ -1,0 +1,54 @@
+- alias: TCPMESH | DISCONNECTED | NOTIFY
+  description: ''
+  triggers:
+    - trigger: state
+      entity_id:
+        - binary_sensor.connection_from_codex_to_azure_connection_from_codex_to_azure
+        - binary_sensor.connection_from_codex_to_farm_connection_from_codex_to_farm
+        - binary_sensor.connection_from_codex_to_house_connection_from_codex_to_house
+        - binary_sensor.connection_from_codex_to_office_connection_from_codex_to_office
+        - binary_sensor.connection_from_codex_to_quant_connection_from_codex_to_quant
+      from: 'on'
+      to: null
+      for:
+        hours: 0
+        minutes: 15
+        seconds: 0
+  conditions: []
+  actions:
+    - action: notify.office_mayberry_farm
+      metadata: {}
+      data:
+        target:
+          - '1507910932179980448'
+        message: >-
+          Network has been disconnected at the Codex. Please investigate.
+          Sensor: {{ trigger.to_state.attributes.friendly_name }}
+  mode: single
+- alias: TCPMESH | SLOW RTT | NOTIFY
+  description: ''
+  triggers:
+    - trigger: numeric_state
+      entity_id:
+        - sensor.connection_from_codex_to_azure_latency_from_codex_to_azure
+        - sensor.connection_from_codex_to_farm_latency_from_codex_to_farm
+        - sensor.connection_from_codex_to_house_latency_from_codex_to_house
+        - sensor.connection_from_codex_to_office_latency_from_codex_to_office
+        - sensor.connection_from_codex_to_quant_latency_from_codex_to_quant
+      for:
+        hours: 0
+        minutes: 30
+        seconds: 0
+      above: 3000
+  conditions: []
+  actions:
+    - action: notify.office_mayberry_farm
+      metadata: {}
+      data:
+        target:
+          - '1507910932179980448'
+        message: >-
+          Poor internet connectivity at the Codex. Please investigate. Sensor:
+          {{ trigger.to_state.attributes.friendly_name }} Value: {{
+          trigger.to_state.state }}
+  mode: single
