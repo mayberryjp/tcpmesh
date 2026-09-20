@@ -356,25 +356,31 @@ class TCPMeshDaemon:
 
     def connect_to_peer(self, peer_host: str, peer_port: int) -> None:
         """Connect to a peer server."""
+        address = (peer_host, peer_port)
         try:
-            if (peer_host, peer_port) not in self.connections:
-                self.logger.info(f"Connecting to peer {peer_host}:{peer_port}")
-                client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                client_socket.settimeout(settings.hello_interval * 1.50)
-                client_socket.connect((peer_host, peer_port))
+            if address in self.connections:
+                return
 
-                with self.lock:
-                    self.connections[(peer_host, peer_port)] = client_socket
+            self.logger.info(f"Connecting to peer {peer_host}:{peer_port}")
+            client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            client_socket.settimeout(settings.hello_interval * 1.50)
+            client_socket.connect((peer_host, peer_port))
 
-                handler_thread = threading.Thread(
-                    target=self.handle_connection,
-                    args=(client_socket, (peer_host, peer_port)),
-                )
-                handler_thread.daemon = True
-                handler_thread.start()
+            with self.lock:
+                if address in self.connections:
+                    # Another thread connected first; keep the existing socket.
+                    client_socket.close()
+                    return
+                self.connections[address] = client_socket
+
+            handler_thread = threading.Thread(
+                target=self.handle_connection,
+                args=(client_socket, address),
+            )
+            handler_thread.daemon = True
+            handler_thread.start()
         except Exception as exc:
             self.logger.critical(f"FATAL ERROR connecting to peer {peer_host}:{peer_port}: {exc}")
-            address = (peer_host, peer_port)
             self.mqtt_client.send_connection_status(address, False)
             self.increment_disconnect_count(address)
 
@@ -403,7 +409,7 @@ class TCPMeshDaemon:
         finally:
             client_socket.close()
             with self.lock:
-                if address in self.connections:
+                if self.connections.get(address) is client_socket:
                     del self.connections[address]
                     if is_our_client:
                         self.increment_disconnect_count(address)
@@ -415,25 +421,33 @@ class TCPMeshDaemon:
             time.sleep(settings.hello_interval)
 
             with self.lock:
-                for address, conn in list(self.connections.items()):
-                    try:
-                        # Non-cryptographic keepalive prompt selection.
-                        prompt = random.choice(  # nosec B311
-                            list(self.message_handler.prompt_response_dict)
-                        )
-                        expected_response = self.message_handler.prompt_response_dict[prompt]
+                current_connections = list(self.connections.items())
 
-                        current_time = time.time()
-                        self.sent_prompts[(address, prompt)] = {
-                            "timestamp": current_time,
-                            "expected_response": expected_response,
-                        }
+            for address, conn in current_connections:
+                try:
+                    # Non-cryptographic keepalive prompt selection.
+                    prompt = random.choice(  # nosec B311
+                        list(self.message_handler.prompt_response_dict)
+                    )
+                    expected_response = self.message_handler.prompt_response_dict[prompt]
 
-                        message = self.message_handler.create_prompt_message(prompt)
-                        conn.sendall((json.dumps(message) + "\n").encode("utf-8"))
-                        self.logger.info(f"Sent prompt to {address}: {prompt[:30]}...")
-                    except Exception as exc:
-                        self.logger.critical(f"FATAL ERROR sending hello to {address}: {exc}")
+                    current_time = time.time()
+                    self.sent_prompts[(address, prompt)] = {
+                        "timestamp": current_time,
+                        "expected_response": expected_response,
+                    }
+
+                    message = self.message_handler.create_prompt_message(prompt)
+                    conn.sendall((json.dumps(message) + "\n").encode("utf-8"))
+                    self.logger.info(f"Sent prompt to {address}: {prompt[:30]}...")
+                except Exception as exc:
+                    self.logger.critical(f"FATAL ERROR sending hello to {address}: {exc}")
+                    conn.close()
+                    with self.lock:
+                        removed = self.connections.get(address) is conn
+                        if removed:
+                            del self.connections[address]
+                    if removed:
                         self.mqtt_client.send_connection_status(address, False)
                         self.increment_disconnect_count(address)
 
