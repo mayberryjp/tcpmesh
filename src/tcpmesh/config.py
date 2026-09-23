@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     local_site_name: str = Field("local", validation_alias="LOCAL_SITE_NAME")
     hello_interval: int = Field(300, validation_alias="HELLO_INTERVAL")
     log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
+    api_address: str = Field("0.0.0.0", validation_alias="API_ADDRESS")  # nosec B104
+    api_port: int = Field(8080, validation_alias="API_PORT")
 
 
 settings = Settings()

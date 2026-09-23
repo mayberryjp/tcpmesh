@@ -14,6 +14,7 @@ import paho.mqtt.client as mqtt
 from tcpmesh.config import settings
 from tcpmesh.const import ENTITIES, prompt_response_dict
 from tcpmesh.logging import get_logger
+from tcpmesh.status import StatusRegistry
 
 Address = tuple[str, int]
 
@@ -48,6 +49,7 @@ class MQTTClient:
         self.logger = logger
         self.client: Any = None
         self.peer_names: dict[Address, str] = {}
+        self.status_registry = StatusRegistry()
         self.connected: bool = self.connect_persistent()
 
     def connect_persistent(self) -> bool:
@@ -110,6 +112,7 @@ class MQTTClient:
 
     def send_connection_status(self, peer_address: Address, is_connected: bool) -> None:
         """Send connection status for a peer."""
+        self.status_registry.set_connected(peer_address, is_connected)
         status = "on" if is_connected else "off"
         entity = self.peer_entity(peer_address)
         topic = f"homeassistant/binary_sensor/tcpmesh_{entity}_connected/state"
@@ -118,6 +121,7 @@ class MQTTClient:
 
     def send_latency_measurement(self, peer_address: Address, latency_ms: float) -> None:
         """Send latency measurement for a peer."""
+        self.status_registry.set_latency(peer_address, latency_ms)
         entity = self.peer_entity(peer_address)
         topic = f"homeassistant/sensor/tcpmesh_{entity}_latency/state"
         if self.publish(topic, round(latency_ms, 0)):
@@ -125,6 +129,7 @@ class MQTTClient:
 
     def send_disconnect_count(self, peer_address: Address, count: int) -> None:
         """Send disconnect count for a peer."""
+        self.status_registry.set_disconnect_count(peer_address, count)
         entity = self.peer_entity(peer_address)
         topic = f"homeassistant/sensor/tcpmesh_{entity}_disconnects/state"
         if self.publish(topic, count):

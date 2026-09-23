@@ -15,5 +15,6 @@ RUN useradd -m appuser
 USER appuser
 
 EXPOSE 55555
+EXPOSE 8080
 
 CMD ["python", "-m", "tcpmesh"]

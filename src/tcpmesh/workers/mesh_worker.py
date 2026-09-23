@@ -1,5 +1,6 @@
 """TCP mesh worker entrypoint."""
 
+from tcpmesh import api
 from tcpmesh.config import settings
 from tcpmesh.const import VERSION
 from tcpmesh.logging import configure_logging, get_logger
@@ -19,6 +20,8 @@ def main() -> None:
     logger.info("  LISTEN_PORT: %s", settings.listen_port)
     logger.info("  LOCAL_SITE_NAME: %s", settings.local_site_name)
     logger.info("  PEERS: %s", settings.peers)
+    logger.info("  API_ADDRESS: %s", settings.api_address)
+    logger.info("  API_PORT: %s", settings.api_port)
 
     mqtt_client = MQTTClient(logger)
     if not mqtt_client.connected:
@@ -30,8 +33,15 @@ def main() -> None:
         peers = [(host, port) for _, host, port in parsed_peers]
         for name, host, port in parsed_peers:
             mqtt_client.peer_names[(host, port)] = name
+            mqtt_client.status_registry.register((host, port), name)
         for name, host, port in parsed_peers:
             initialize_peer_sensor(name, host, port, mqtt_client)
+        api.start(
+            mqtt_client.status_registry,
+            settings.api_address,
+            settings.api_port,
+            settings.local_site_name,
+        )
         daemon = TCPMeshDaemon(settings.listen_address, settings.listen_port, peers, mqtt_client)
         daemon.start()
     except KeyboardInterrupt:
