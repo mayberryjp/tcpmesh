@@ -2,7 +2,9 @@
 
 import threading
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
+
+from tcpmesh.tcp_info import TCPMetrics, empty_metrics
 
 Address = tuple[str, int]
 
@@ -16,6 +18,7 @@ class PeerStatus:
     latency_ms: float | None = None
     disconnect_count: int = 0
     last_update: float | None = None
+    tcp_info: TCPMetrics = field(default_factory=empty_metrics)
 
 
 class StatusRegistry:
@@ -53,10 +56,15 @@ class StatusRegistry:
         with self._lock:
             self._touch(address).disconnect_count = count
 
+    def set_tcp_info(self, address: Address, values: TCPMetrics) -> None:
+        """Record one snapshot, or unavailable values after a disconnect."""
+        with self._lock:
+            self._touch(address).tcp_info = values.copy()
+
     def snapshot(self) -> list[PeerStatus]:
         """Return copies of all peer statuses for lock-free reading by callers."""
         with self._lock:
-            return [replace(entry) for entry in self._peers.values()]
+            return [replace(entry, tcp_info=entry.tcp_info.copy()) for entry in self._peers.values()]
 
     def _touch(self, address: Address) -> PeerStatus:
         """Return the peer entry (creating a fallback-named one) and stamp it."""

@@ -1,24 +1,54 @@
 """TCP mesh daemon: peer connectivity monitoring published to Home Assistant over MQTT."""
 
+import hashlib
 import json
 import logging
 import random
 import re
 import socket
+import string
 import threading
 import time
+import uuid
 from typing import Any
 
 import paho.mqtt.client as mqtt
 
 from tcpmesh.config import settings
-from tcpmesh.const import ENTITIES, prompt_response_dict
 from tcpmesh.logging import get_logger
 from tcpmesh.status import StatusRegistry
+from tcpmesh.tcp_info import METRICS, TCPMetrics, empty_metrics, read_tcp_info, supported
 
 Address = tuple[str, int]
 
 log = get_logger(__name__)
+
+ENTITIES = {
+    "measurement": {
+        "device_class": None,
+        "unit_of_measurement": "ms",
+        "state_class": "measurement",
+    },
+    "connectivity": {
+        "device_class": "connectivity",
+        "unit_of_measurement": None,
+        "state_class": None,
+    },
+    "counter": {
+        "device_class": None,
+        "unit_of_measurement": "count",
+        "state_class": "total_increasing",
+    },
+}
+
+MIN_PAYLOAD_EXPONENT = 6
+MAX_PAYLOAD_EXPONENT = 16
+MIN_PAYLOAD_BYTES = 2 ** MIN_PAYLOAD_EXPONENT
+MAX_PAYLOAD_BYTES = 2 ** MAX_PAYLOAD_EXPONENT
+CONNECT_TIMEOUT = 3
+RECONNECT_INTERVAL = 1
+PROBE_TIMEOUT = 10
+MAX_FRAME_BYTES = 131072
 
 
 def replace_periods(sensor_name: str) -> str:
@@ -135,6 +165,21 @@ class MQTTClient:
         if self.publish(topic, count):
             self.logger.info(f"Published disconnect count {count} for {peer_address}")
 
+    def record_tcp_info(self, peer_address: Address, values: TCPMetrics) -> None:
+        """Store a complete socket snapshot for the status API."""
+        self.status_registry.set_tcp_info(peer_address, values)
+
+    def publish_tcp_info(self, peer_address: Address, values: TCPMetrics) -> None:
+        """Publish a complete socket snapshot, including unavailable fields."""
+        entity = self.peer_entity(peer_address)
+        topic = f"homeassistant/sensor/tcpmesh_{entity}_tcp_info/state"
+        self.publish(topic, json.dumps(values), retain=True)
+
+    def send_tcp_info(self, peer_address: Address, values: TCPMetrics) -> None:
+        """Record and publish a complete socket snapshot."""
+        self.record_tcp_info(peer_address, values)
+        self.publish_tcp_info(peer_address, values)
+
 
 class TCPMeshSensor:
     """Represents a Home Assistant MQTT discovery entity for TCP mesh monitoring."""
@@ -147,18 +192,30 @@ class TCPMeshSensor:
     }
 
     def __init__(self, site_name: str, peer_name: str, kind: str) -> None:
-        self.sensor_type, entities_key, name_prefix, id_suffix = self.KINDS[kind]
+        self.value_template: str | None = None
+        metric = METRICS.get(kind)
+        if metric is None:
+            self.sensor_type, entities_key, name_prefix, id_suffix = self.KINDS[kind]
+            entity = ENTITIES[entities_key]
+            self.device_class = entity["device_class"]
+            self.unit_of_measurement = entity["unit_of_measurement"]
+            self.state_class = entity["state_class"]
+        else:
+            self.sensor_type = "sensor"
+            name_prefix = "TCP " + kind.replace("_", " ").title()
+            id_suffix = f"tcp_{kind}"
+            self.device_class = None
+            self.unit_of_measurement = metric.unit
+            self.state_class = "measurement"
+            self.value_template = f"{{{{ value_json.{kind} }}}}"
 
         slug = f"tcpmesh_{replace_periods(site_name)}_{replace_periods(peer_name)}"
         self.unique_id = f"{slug}_{id_suffix}"
         self.name = f"{name_prefix} From {site_name} to {peer_name}"
         self.state_topic = f"homeassistant/{self.sensor_type}/{self.unique_id}/state"
         self.config_topic = f"homeassistant/{self.sensor_type}/{self.unique_id}/config"
-
-        entity = ENTITIES[entities_key]
-        self.device_class = entity["device_class"]
-        self.unit_of_measurement = entity["unit_of_measurement"]
-        self.state_class = entity["state_class"]
+        if metric is not None:
+            self.state_topic = f"homeassistant/sensor/{slug}_tcp_info/state"
 
         # All entities for a peer share one device so they group together in HA.
         self.device: dict[str, object] = {
@@ -177,6 +234,8 @@ class TCPMeshSensor:
 
         if self.device_class:
             payload["device_class"] = self.device_class
+        if self.value_template:
+            payload["value_template"] = self.value_template
 
         if self.sensor_type != "binary_sensor":
             if self.unit_of_measurement:
@@ -191,88 +250,42 @@ class TCPMeshSensor:
 
 
 class MessageHandler:
-    """Handles TCP message parsing and response generation."""
+    """Create and verify echo probes."""
 
-    def __init__(
-        self,
-        logger: logging.Logger,
-        mqtt_client: MQTTClient,
-        disconnect_counts: dict[Address, int],
-    ) -> None:
-        self.logger = logger
-        self.mqtt_client = mqtt_client
-        self.prompt_response_dict = prompt_response_dict
-        self.disconnect_counts = disconnect_counts
-
-    def create_prompt_message(self, prompt: str) -> dict[str, Any]:
-        """Create a prompt message to send to peers."""
-        return {"type": "prompt", "content": prompt, "timestamp": time.time()}
-
-    def create_response_message(
-        self, prompt: str, response: str, original_timestamp: float
-    ) -> dict[str, Any]:
-        """Create a response message for a received prompt."""
+    @staticmethod
+    def create_prompt_message() -> dict[str, str]:
+        """Create a randomly sized ASCII probe and its SHA-256 digest."""
+        exponent = random.randint(MIN_PAYLOAD_EXPONENT, MAX_PAYLOAD_EXPONENT)  # nosec B311
+        size = 2 ** exponent
+        content = "".join(random.choices(string.ascii_letters + string.digits, k=size))  # nosec B311
         return {
-            "type": "response",
-            "prompt": prompt,
-            "content": response,
-            "original_timestamp": original_timestamp,
-            "response_timestamp": time.time(),
+            "type": "prompt",
+            "id": uuid.uuid4().hex,
+            "content": content,
+            "hash": hashlib.sha256(content.encode("utf-8")).hexdigest(),
         }
 
-    def handle_prompt(self, message: dict[str, Any], address: Address) -> dict[str, Any] | None:
-        """Handle a received prompt message."""
-        content = message.get("content", "")
-        timestamp = message.get("timestamp", 0)
+    @staticmethod
+    def validate_message(message: dict[str, Any]) -> None:
+        """Reject malformed or corrupted probes and responses."""
+        content = message.get("content")
+        digest = message.get("hash")
+        probe_id = message.get("id")
+        if not isinstance(content, str) or not isinstance(digest, str) or not isinstance(
+            probe_id, str
+        ):
+            raise ValueError("missing probe content, hash, or ID")
+        payload = content.encode("utf-8")
+        size = len(payload)
+        if not MIN_PAYLOAD_BYTES <= size <= MAX_PAYLOAD_BYTES or size & (size - 1):
+            raise ValueError("probe payload size must be a permitted power of two")
+        if hashlib.sha256(payload).hexdigest() != digest:
+            raise ValueError("probe hash does not match content")
 
-        self.logger.info(f"Received prompt from {address}: {content[:30]}...")
-
-        if content in self.prompt_response_dict:
-            response = self.prompt_response_dict[content]
-            return self.create_response_message(content, response, timestamp)
-        self.logger.critical(
-            f"FATAL ERROR: Received unknown prompt from {address}: {content[:30]}..."
-        )
-        return None
-
-    def handle_response(
-        self,
-        message: dict[str, Any],
-        address: Address,
-        sent_prompts: dict[tuple[Address, str], dict[str, Any]],
-    ) -> tuple[bool, str | None]:
-        """Handle a received response message and update metrics."""
-        content = message.get("content", "")
-        original_prompt = message.get("prompt", "")
-        original_timestamp = message.get("original_timestamp", 0)
-        current_time = time.time()
-
-        total_time_ms = (current_time - original_timestamp) * 1000
-
-        self.logger.info(f"Received response from {address}: {content[:30]}...")
-        self.logger.info(f"Response time metrics for {address}:")
-        total_time_ms_no_dec = round(total_time_ms, 0)
-        self.logger.info(f"  Total time: {total_time_ms_no_dec} ms")
-
-        self.mqtt_client.send_latency_measurement(address, total_time_ms)
-        self.mqtt_client.send_connection_status(address, True)
-
-        count = self.disconnect_counts.get(address, 0)
-        self.mqtt_client.send_disconnect_count(address, count)
-
-        key = (address, original_prompt)
-        if key in sent_prompts:
-            expected_response = sent_prompts[key]["expected_response"]
-            if content == expected_response:
-                self.logger.info(f"Response from {address} is correct")
-                return True, original_prompt
-            self.logger.critical(
-                f"FATAL ERROR: Incorrect response from {address}. "
-                f"Expected: {expected_response[:30]}..."
-            )
-            return False, original_prompt
-        self.logger.critical(f"FATAL ERROR: Received response from {address} for unknown prompt")
-        return False, None
+    def handle_prompt(self, message: dict[str, Any]) -> dict[str, Any]:
+        """Verify and echo the payload, ID, and original digest."""
+        self.validate_message(message)
+        return {**message, "type": "response"}
 
 
 class TCPMeshDaemon:
@@ -289,9 +302,14 @@ class TCPMeshDaemon:
         self.port = port
         self.peers = peers
         self.connections: dict[Address, socket.socket] = {}
-        self.sent_prompts: dict[tuple[Address, str], dict[str, Any]] = {}
+        self.sent_prompts: dict[Address, tuple[str, str, float]] = {}
+        self.last_probes: dict[Address, float] = {}
         self.running = True
         self.lock = threading.Lock()
+        self.status_lock = threading.Lock()
+        self.reconnect_events = {peer: threading.Event() for peer in peers}
+        self.tcp_info_locks = {peer: threading.Lock() for peer in peers}
+        self.tcp_info_event = threading.Event()
         self.disconnect_counts: dict[Address, int] = {}
 
         for peer_host, peer_port in peers:
@@ -300,7 +318,7 @@ class TCPMeshDaemon:
         self.logger = logging.getLogger(f"TCPMeshDaemon-{host}:{port}")
 
         self.mqtt_client = mqtt_client or MQTTClient(self.logger)
-        self.message_handler = MessageHandler(self.logger, self.mqtt_client, self.disconnect_counts)
+        self.message_handler = MessageHandler()
 
     def start(self) -> None:
         """Start the TCP mesh daemon."""
@@ -308,28 +326,27 @@ class TCPMeshDaemon:
         server_thread.daemon = True
         server_thread.start()
 
-        time.sleep(2)
-
-        for peer_host, peer_port in self.peers:
-            client_thread = threading.Thread(
-                target=self.connect_to_peer, args=(peer_host, peer_port)
+        for address in self.peers:
+            reconnect_thread = threading.Thread(
+                target=self.reconnection_loop, args=(address,), daemon=True
             )
-            client_thread.daemon = True
-            client_thread.start()
+            reconnect_thread.start()
 
         hello_thread = threading.Thread(target=self.hello_message_loop)
         hello_thread.daemon = True
         hello_thread.start()
 
-        reconnect_thread = threading.Thread(target=self.reconnection_loop)
-        reconnect_thread.daemon = True
-        reconnect_thread.start()
+        if supported():
+            threading.Thread(target=self.tcp_info_loop, daemon=True).start()
+        else:
+            self.logger.warning("Linux TCP_INFO is unavailable; TCP socket metrics will be null")
 
         try:
             while self.running:
                 time.sleep(1)
         except KeyboardInterrupt:
             self.running = False
+            self.tcp_info_event.set()
             self.logger.info("Shutting down...")
 
     def run_server(self) -> None:
@@ -362,21 +379,21 @@ class TCPMeshDaemon:
     def connect_to_peer(self, peer_host: str, peer_port: int) -> None:
         """Connect to a peer server."""
         address = (peer_host, peer_port)
+        client_socket: socket.socket | None = None
         try:
-            if address in self.connections:
-                return
-
             self.logger.info(f"Connecting to peer {peer_host}:{peer_port}")
             client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            client_socket.settimeout(settings.hello_interval * 1.50)
+            client_socket.settimeout(CONNECT_TIMEOUT)
             client_socket.connect((peer_host, peer_port))
+            client_socket.settimeout(None)
+            self.configure_keepalive(client_socket)
 
             with self.lock:
                 if address in self.connections:
-                    # Another thread connected first; keep the existing socket.
                     client_socket.close()
                     return
                 self.connections[address] = client_socket
+                self.tcp_info_event.set()
 
             handler_thread = threading.Thread(
                 target=self.handle_connection,
@@ -384,21 +401,66 @@ class TCPMeshDaemon:
             )
             handler_thread.daemon = True
             handler_thread.start()
-        except Exception as exc:
-            self.logger.critical(f"FATAL ERROR connecting to peer {peer_host}:{peer_port}: {exc}")
+            self.send_probe(address, client_socket)
+        except OSError as exc:
+            self.logger.warning("Connection to peer %s failed: %s", address, exc)
+            if client_socket is not None:
+                self.disconnect_peer(address, client_socket)
+                client_socket.close()
+
+    def configure_keepalive(self, client_socket: socket.socket) -> None:
+        """Enable TCP keepalive; use short detection intervals where supported."""
+        try:
+            client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            for name, value in (("TCP_KEEPIDLE", 10), ("TCP_KEEPINTVL", 3), ("TCP_KEEPCNT", 3)):
+                option = getattr(socket, name, None)
+                if option is None:
+                    self.logger.warning("TCP keepalive option %s is unavailable", name)
+                    continue
+                client_socket.setsockopt(socket.IPPROTO_TCP, option, value)
+        except OSError as exc:
+            self.logger.warning("Could not configure TCP keepalive: %s", exc)
+
+    def disconnect_peer(
+        self,
+        address: Address,
+        client_socket: socket.socket,
+        expected_probe: tuple[str, str, float] | None = None,
+    ) -> None:
+        """Remove one outgoing connection and wake its reconnect worker."""
+        with self.status_lock:
+            with self.lock:
+                if self.connections.get(address) is not client_socket:
+                    return
+                if expected_probe is not None and self.sent_prompts.get(address) != expected_probe:
+                    return
+                del self.connections[address]
+                self.sent_prompts.pop(address, None)
+                self.last_probes.pop(address, None)
+                self.mqtt_client.record_tcp_info(address, empty_metrics())
+            try:
+                client_socket.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            client_socket.close()
+            self.reconnect_events[address].set()
             self.mqtt_client.send_connection_status(address, False)
             self.increment_disconnect_count(address)
+        with self.tcp_info_locks[address]:
+            with self.lock:
+                if address in self.connections:
+                    return
+            self.mqtt_client.publish_tcp_info(address, empty_metrics())
 
     def handle_connection(self, client_socket: socket.socket, address: Address) -> None:
         """Handle an individual client connection."""
-        is_our_client = address in self.peers
         try:
             buffer = ""
             while self.running:
                 data = client_socket.recv(4096)
 
                 if not data:
-                    self.logger.critical(f"FATAL ERROR: Connection closed by {address}")
+                    self.logger.info("Connection closed by %s", address)
                     break
 
                 buffer += data.decode("utf-8")
@@ -408,99 +470,129 @@ class TCPMeshDaemon:
 
                 for msg in messages:
                     if msg.strip():
+                        if len(msg.encode("utf-8")) > MAX_FRAME_BYTES:
+                            raise ValueError("message frame is too large")
                         self.process_message(msg, client_socket, address)
-        except Exception as exc:
-            self.logger.critical(f"FATAL ERROR handling connection from {address}: {exc}")
+                if len(buffer.encode("utf-8")) > MAX_FRAME_BYTES:
+                    raise ValueError("message frame is too large")
+        except (OSError, UnicodeError, ValueError) as exc:
+            self.logger.warning("Connection from %s failed: %s", address, exc)
         finally:
+            self.disconnect_peer(address, client_socket)
             client_socket.close()
-            with self.lock:
-                if self.connections.get(address) is client_socket:
-                    del self.connections[address]
-                    if is_our_client:
-                        self.increment_disconnect_count(address)
-                        self.mqtt_client.send_connection_status(address, False)
+
+    def send_probe(self, address: Address, conn: socket.socket) -> None:
+        """Send one probe, retaining its ID, hash, and monotonic send time."""
+        with self.lock:
+            if self.connections.get(address) is not conn or address in self.sent_prompts:
+                return
+            message = self.message_handler.create_prompt_message()
+            now = time.monotonic()
+            self.sent_prompts[address] = (message["id"], message["hash"], now)
+            self.last_probes[address] = now
+        conn.sendall((json.dumps(message) + "\n").encode("utf-8"))
+        self.logger.info("Sent %d-byte probe to %s", len(message["content"]), address)
+
+    def send_scheduled_probe(self, address: Address, conn: socket.socket) -> None:
+        """Send a scheduled probe without blocking monitoring of other peers."""
+        try:
+            self.send_probe(address, conn)
+        except OSError as exc:
+            self.logger.warning("Failed to send probe to %s: %s", address, exc)
+            self.disconnect_peer(address, conn)
 
     def hello_message_loop(self) -> None:
         """Send hello messages to all connected peers at regular intervals."""
         while self.running:
-            time.sleep(settings.hello_interval)
+            time.sleep(0.5)
 
             with self.lock:
                 current_connections = list(self.connections.items())
 
             for address, conn in current_connections:
-                try:
-                    # Non-cryptographic keepalive prompt selection.
-                    prompt = random.choice(  # nosec B311
-                        list(self.message_handler.prompt_response_dict)
-                    )
-                    expected_response = self.message_handler.prompt_response_dict[prompt]
+                with self.lock:
+                    pending = self.sent_prompts.get(address)
+                    last_probe = self.last_probes.get(address)
+                now = time.monotonic()
+                if pending and now - pending[2] >= PROBE_TIMEOUT:
+                    self.logger.warning("Probe to %s timed out", address)
+                    self.disconnect_peer(address, conn, expected_probe=pending)
+                elif (
+                    pending is None
+                    and last_probe is not None
+                    and now - last_probe >= settings.hello_interval
+                ):
+                    threading.Thread(
+                        target=self.send_scheduled_probe, args=(address, conn), daemon=True
+                    ).start()
 
-                    current_time = time.time()
-                    self.sent_prompts[(address, prompt)] = {
-                        "timestamp": current_time,
-                        "expected_response": expected_response,
-                    }
-
-                    message = self.message_handler.create_prompt_message(prompt)
-                    conn.sendall((json.dumps(message) + "\n").encode("utf-8"))
-                    self.logger.info(f"Sent prompt to {address}: {prompt[:30]}...")
-                except Exception as exc:
-                    self.logger.critical(f"FATAL ERROR sending hello to {address}: {exc}")
-                    conn.close()
-                    with self.lock:
-                        removed = self.connections.get(address) is conn
-                        if removed:
-                            del self.connections[address]
-                    if removed:
-                        self.mqtt_client.send_connection_status(address, False)
-                        self.increment_disconnect_count(address)
-
-    def reconnection_loop(self) -> None:
-        """Periodically try to reconnect to disconnected peers."""
-        reconnect_interval = 60
-
+    def reconnection_loop(self, address: Address) -> None:
+        """Retry each disconnected peer independently of the hello interval."""
+        event = self.reconnect_events[address]
         while self.running:
-            time.sleep(reconnect_interval)
+            with self.lock:
+                connected = address in self.connections
+            if not connected:
+                self.connect_to_peer(*address)
+            event.wait(RECONNECT_INTERVAL)
+            event.clear()
 
-            for peer_host, peer_port in self.peers:
-                if (peer_host, peer_port) not in self.connections:
-                    self.logger.info(f"Attempting to reconnect to {peer_host}:{peer_port}")
-                    client_thread = threading.Thread(
-                        target=self.connect_to_peer, args=(peer_host, peer_port)
-                    )
-                    client_thread.daemon = True
-                    client_thread.start()
+    def tcp_info_loop(self) -> None:
+        """Sample outgoing sockets independently of application hello probes."""
+        while self.running:
+            self.tcp_info_event.wait(settings.tcp_info_interval)
+            self.tcp_info_event.clear()
+            if not self.running:
+                break
+            with self.lock:
+                connections = list(self.connections.items())
+            for address, conn in connections:
+                self.sample_tcp_info(address, conn)
+
+    def sample_tcp_info(self, address: Address, conn: socket.socket) -> None:
+        """Publish a sample only if it still belongs to the current connection."""
+        try:
+            values = read_tcp_info(conn)
+        except OSError as exc:
+            self.logger.warning("Could not read TCP_INFO for %s: %s", address, exc)
+            values = empty_metrics()
+        with self.tcp_info_locks[address]:
+            with self.lock:
+                if self.connections.get(address) is not conn:
+                    return
+                self.mqtt_client.record_tcp_info(address, values)
+            self.mqtt_client.publish_tcp_info(address, values)
 
     def process_message(self, data: str, client_socket: socket.socket, address: Address) -> None:
         """Process an incoming message."""
-        try:
-            message: dict[str, Any] = json.loads(data)
-            message_type = message.get("type", "")
-
-            if message_type == "prompt":
-                response_message = self.message_handler.handle_prompt(message, address)
-                if response_message:
-                    client_socket.sendall((json.dumps(response_message) + "\n").encode("utf-8"))
-                    self.logger.info(
-                        f"Sent response to {address}: {response_message['content'][:30]}..."
-                    )
-            elif message_type == "response":
-                success, original_prompt = self.message_handler.handle_response(
-                    message, address, self.sent_prompts
+        message = json.loads(data)
+        if not isinstance(message, dict):
+            raise ValueError("message must be a JSON object")
+        message_type = message.get("type")
+        if message_type == "prompt":
+            response = self.message_handler.handle_prompt(message)
+            client_socket.sendall((json.dumps(response) + "\n").encode("utf-8"))
+        elif message_type == "response":
+            self.message_handler.validate_message(message)
+            with self.status_lock:
+                with self.lock:
+                    pending = self.sent_prompts.get(address)
+                    if (
+                        self.connections.get(address) is not client_socket
+                        or pending is None
+                        or message["id"] != pending[0]
+                        or message["hash"] != pending[1]
+                    ):
+                        raise ValueError("response does not match an outstanding probe")
+                    del self.sent_prompts[address]
+                latency_ms = (time.monotonic() - pending[2]) * 1000
+                self.mqtt_client.send_connection_status(address, True)
+                self.mqtt_client.send_latency_measurement(address, latency_ms)
+                self.mqtt_client.send_disconnect_count(
+                    address, self.disconnect_counts.get(address, 0)
                 )
-                if success and original_prompt:
-                    key = (address, original_prompt)
-                    if key in self.sent_prompts:
-                        del self.sent_prompts[key]
-            else:
-                self.logger.critical(
-                    f"FATAL ERROR: Received unknown message type from {address}: {message_type}"
-                )
-        except json.JSONDecodeError:
-            self.logger.critical(f"FATAL ERROR: Received invalid JSON from {address}: {data}")
-        except Exception as exc:
-            self.logger.critical(f"FATAL ERROR processing message from {address}: {exc}")
+        else:
+            raise ValueError(f"unknown message type: {message_type!r}")
 
     def increment_disconnect_count(self, address: Address) -> None:
         """Increment the disconnect count for a peer and publish it."""
@@ -526,7 +618,7 @@ def initialize_peer_sensor(
         mqtt_client = MQTTClient(logger)
 
     logger.info(f"Publishing sensor configuration for {name}")
-    for kind in TCPMeshSensor.KINDS:
+    for kind in (*TCPMeshSensor.KINDS, *METRICS):
         sensor = TCPMeshSensor(settings.local_site_name, name, kind)
         mqtt_client.publish(sensor.config_topic, json.dumps(sensor.to_json()), retain=True)
 
@@ -535,3 +627,4 @@ def initialize_peer_sensor(
     address = (host, port)
     mqtt_client.send_connection_status(address, False)
     mqtt_client.send_disconnect_count(address, 0)
+    mqtt_client.send_tcp_info(address, empty_metrics())

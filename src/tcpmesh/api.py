@@ -34,6 +34,7 @@ def _peer_payload(peer: PeerStatus) -> dict[str, Any]:
         "latency_ms": None if peer.latency_ms is None else round(peer.latency_ms),
         "disconnect_count": peer.disconnect_count,
         "last_update": peer.last_update,
+        "tcp_info": peer.tcp_info,
     }
 
 
@@ -57,6 +58,8 @@ def build_text(registry: StatusRegistry, site_name: str) -> bytes:
         lines.append(f"{peer.name}_connected: {str(peer.connected).lower()}")
         lines.append(f"{peer.name}_latency_ms: {latency}")
         lines.append(f"{peer.name}_disconnect_count: {peer.disconnect_count}")
+        for name, value in peer.tcp_info.items():
+            lines.append(f"{peer.name}_tcp_info_{name}: {'-' if value is None else value}")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
 

@@ -1,8 +1,8 @@
 """TCP mesh worker entrypoint."""
 
 from tcpmesh import api
+from tcpmesh import VERSION
 from tcpmesh.config import settings
-from tcpmesh.const import VERSION
 from tcpmesh.logging import configure_logging, get_logger
 from tcpmesh.mesh import MQTTClient, TCPMeshDaemon, initialize_peer_sensor, parse_peers
 

@@ -16,7 +16,8 @@ class Settings(BaseSettings):
     listen_port: int = Field(55555, validation_alias="LISTEN_PORT")
     peers: str = Field("peer1=192.168.49.80:55555", validation_alias="PEERS")
     local_site_name: str = Field("local", validation_alias="LOCAL_SITE_NAME")
-    hello_interval: int = Field(300, validation_alias="HELLO_INTERVAL")
+    hello_interval: int = Field(300, gt=0, validation_alias="HELLO_INTERVAL")
+    tcp_info_interval: int = Field(60, gt=0, validation_alias="TCP_INFO_INTERVAL")
     log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
     api_address: str = Field("0.0.0.0", validation_alias="API_ADDRESS")  # nosec B104
     api_port: int = Field(8080, validation_alias="API_PORT")
