@@ -16,3 +16,8 @@ services:
       HELLO_INTERVAL: "300"
       MAX_PAYLOAD_EXPONENT: "12"
       LOG_LEVEL: INFO
+    volumes:
+      - tcpmesh-data:/data
+
+volumes:
+  tcpmesh-data:

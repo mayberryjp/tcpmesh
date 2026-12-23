@@ -15,6 +15,8 @@ from typing import Any
 import paho.mqtt.client as mqtt
 
 from tcpmesh.config import MAX_SUPPORTED_PAYLOAD_EXPONENT, MIN_PAYLOAD_EXPONENT, settings
+from tcpmesh.failures import FailureKind, ProbeIntegrityError, classify_failure
+from tcpmesh.history import HistoryStore
 from tcpmesh.logging import get_logger
 from tcpmesh.status import StatusRegistry
 from tcpmesh.tcp_info import METRICS, TCPMetrics, empty_metrics, read_tcp_info, supported
@@ -278,7 +280,7 @@ class MessageHandler:
         if not MIN_PAYLOAD_BYTES <= size <= MAX_PAYLOAD_BYTES or size & (size - 1):
             raise ValueError("probe payload size must be a permitted power of two")
         if hashlib.sha256(payload).hexdigest() != digest:
-            raise ValueError("probe hash does not match content")
+            raise ProbeIntegrityError("probe hash does not match content")
 
     def handle_prompt(self, message: dict[str, Any]) -> dict[str, Any]:
         """Verify and echo the payload, ID, and original digest."""
@@ -295,12 +297,15 @@ class TCPMeshDaemon:
         port: int,
         peers: list[Address],
         mqtt_client: MQTTClient | None = None,
+        history: HistoryStore | None = None,
+        peer_names: dict[Address, str] | None = None,
     ) -> None:
         self.host = host
         self.port = port
         self.peers = peers
         self.connections: dict[Address, socket.socket] = {}
         self.sent_prompts: dict[Address, tuple[str, str, float]] = {}
+        self.probe_sizes: dict[Address, int] = {}
         self.last_probes: dict[Address, float] = {}
         self.running = True
         self.lock = threading.Lock()
@@ -317,6 +322,12 @@ class TCPMeshDaemon:
 
         self.mqtt_client = mqtt_client or MQTTClient(self.logger)
         self.message_handler = MessageHandler()
+        self.history = history or HistoryStore()
+        self.peer_names = peer_names or {}
+
+    def peer_label(self, address: Address) -> str:
+        """Return the configured peer name, falling back to ``host_port``."""
+        return self.peer_names.get(address) or f"{address[0]}_{address[1]}"
 
     def start(self) -> None:
         """Start the TCP mesh daemon."""
@@ -378,6 +389,7 @@ class TCPMeshDaemon:
         """Connect to a peer server."""
         address = (peer_host, peer_port)
         client_socket: socket.socket | None = None
+        registered = False
         try:
             self.logger.info(f"Connecting to peer {peer_host}:{peer_port}")
             client_socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -391,6 +403,7 @@ class TCPMeshDaemon:
                     client_socket.close()
                     return
                 self.connections[address] = client_socket
+                registered = True
                 self.tcp_info_event.set()
 
             handler_thread = threading.Thread(
@@ -401,10 +414,13 @@ class TCPMeshDaemon:
             handler_thread.start()
             self.send_probe(address, client_socket)
         except OSError as exc:
-            self.logger.warning("Connection to peer %s failed: %s", address, exc)
+            reason = classify_failure(exc, connecting=not registered)
+            self.logger.warning("Connection to peer %s failed (%s): %s", address, reason, exc)
             if client_socket is not None:
-                self.disconnect_peer(address, client_socket)
+                self.disconnect_peer(address, client_socket, reason=reason)
                 client_socket.close()
+            if not registered:
+                self.history.record_failure(self.peer_label(address), reason)
 
     def configure_keepalive(self, client_socket: socket.socket) -> None:
         """Enable TCP keepalive; use short detection intervals where supported."""
@@ -424,8 +440,9 @@ class TCPMeshDaemon:
         address: Address,
         client_socket: socket.socket,
         expected_probe: tuple[str, str, float] | None = None,
+        reason: FailureKind = FailureKind.OTHER,
     ) -> None:
-        """Remove one outgoing connection and wake its reconnect worker."""
+        """Remove one outgoing connection, record why, and wake its reconnect worker."""
         with self.status_lock:
             with self.lock:
                 if self.connections.get(address) is not client_socket:
@@ -433,7 +450,8 @@ class TCPMeshDaemon:
                 if expected_probe is not None and self.sent_prompts.get(address) != expected_probe:
                     return
                 del self.connections[address]
-                self.sent_prompts.pop(address, None)
+                pending = self.sent_prompts.pop(address, None)
+                probe_size = self.probe_sizes.pop(address, None)
                 self.last_probes.pop(address, None)
                 self.mqtt_client.record_tcp_info(address, empty_metrics())
             try:
@@ -444,6 +462,12 @@ class TCPMeshDaemon:
             self.reconnect_events[address].set()
             self.mqtt_client.send_connection_status(address, False)
             self.increment_disconnect_count(address)
+            self.history.record_failure(
+                self.peer_label(address),
+                reason,
+                probe_failed=pending is not None,
+                size_bytes=probe_size,
+            )
         with self.tcp_info_locks[address]:
             with self.lock:
                 if address in self.connections:
@@ -452,6 +476,7 @@ class TCPMeshDaemon:
 
     def handle_connection(self, client_socket: socket.socket, address: Address) -> None:
         """Handle an individual client connection."""
+        reason = FailureKind.CLOSED
         try:
             buffer = ""
             while self.running:
@@ -474,9 +499,10 @@ class TCPMeshDaemon:
                 if len(buffer.encode("utf-8")) > MAX_FRAME_BYTES:
                     raise ValueError("message frame is too large")
         except (OSError, UnicodeError, ValueError) as exc:
-            self.logger.warning("Connection from %s failed: %s", address, exc)
+            reason = classify_failure(exc)
+            self.logger.warning("Connection from %s failed (%s): %s", address, reason, exc)
         finally:
-            self.disconnect_peer(address, client_socket)
+            self.disconnect_peer(address, client_socket, reason=reason)
             client_socket.close()
 
     def send_probe(self, address: Address, conn: socket.socket) -> None:
@@ -487,6 +513,7 @@ class TCPMeshDaemon:
             message = self.message_handler.create_prompt_message()
             now = time.monotonic()
             self.sent_prompts[address] = (message["id"], message["hash"], now)
+            self.probe_sizes[address] = len(message["content"])
             self.last_probes[address] = now
         conn.sendall((json.dumps(message) + "\n").encode("utf-8"))
         self.logger.info("Sent %d-byte probe to %s", len(message["content"]), address)
@@ -497,7 +524,7 @@ class TCPMeshDaemon:
             self.send_probe(address, conn)
         except OSError as exc:
             self.logger.warning("Failed to send probe to %s: %s", address, exc)
-            self.disconnect_peer(address, conn)
+            self.disconnect_peer(address, conn, reason=classify_failure(exc))
 
     def hello_message_loop(self) -> None:
         """Send hello messages to all connected peers at regular intervals."""
@@ -514,7 +541,9 @@ class TCPMeshDaemon:
                 now = time.monotonic()
                 if pending and now - pending[2] >= PROBE_TIMEOUT:
                     self.logger.warning("Probe to %s timed out", address)
-                    self.disconnect_peer(address, conn, expected_probe=pending)
+                    self.disconnect_peer(
+                        address, conn, expected_probe=pending, reason=FailureKind.PROBE_TIMEOUT
+                    )
                 elif (
                     pending is None
                     and last_probe is not None
@@ -583,12 +612,14 @@ class TCPMeshDaemon:
                     ):
                         raise ValueError("response does not match an outstanding probe")
                     del self.sent_prompts[address]
+                    probe_size = self.probe_sizes.pop(address, None)
                 latency_ms = (time.monotonic() - pending[2]) * 1000
                 self.mqtt_client.send_connection_status(address, True)
                 self.mqtt_client.send_latency_measurement(address, latency_ms)
                 self.mqtt_client.send_disconnect_count(
                     address, self.disconnect_counts.get(address, 0)
                 )
+                self.history.record_success(self.peer_label(address), latency_ms, probe_size)
         else:
             raise ValueError(f"unknown message type: {message_type!r}")
 

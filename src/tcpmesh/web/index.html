@@ -1,0 +1,796 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>tcpmesh</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='5' r='3' fill='%2338bdf8'/%3E%3Ccircle cx='5' cy='19' r='3' fill='%23a78bfa'/%3E%3Ccircle cx='19' cy='19' r='3' fill='%2334d399'/%3E%3C/svg%3E">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0a0f1e; --fg: #e8ecf6; --mute: #8f99b6; --dim: #5d6787;
+  --card: rgba(255,255,255,.045); --card-hover: rgba(255,255,255,.07); --line: rgba(255,255,255,.09);
+  --grid: rgba(255,255,255,.07); --tipbg: #161d33;
+  --ok: #34d399; --bad: #f87171; --warn: #fbbf24; --a1: #38bdf8; --a2: #a78bfa;
+  --glow1: rgba(56,189,248,.16); --glow2: rgba(167,139,250,.14);
+  --shadow: 0 10px 30px rgba(0,0,0,.28);
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); }
+body {
+  margin: 0; min-height: 100vh; color: var(--fg);
+  font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background:
+    radial-gradient(1100px 520px at 8% -8%, var(--glow1), transparent 60%),
+    radial-gradient(900px 480px at 100% -4%, var(--glow2), transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: 1320px; margin: 0 auto; padding: 28px 24px 48px; }
+.num { font-variant-numeric: tabular-nums; }
+
+header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.logo { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--a1), var(--a2)); box-shadow: 0 8px 24px var(--glow1); }
+.logo svg { width: 26px; height: 26px; color: #fff; }
+h1 { margin: 0; font-size: 22px; font-weight: 650; letter-spacing: -.01em; }
+.site { color: var(--mute); font-size: 13px; }
+.site b { color: var(--fg); font-weight: 600; }
+.controls { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.seg { display: inline-flex; padding: 3px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+.seg button { appearance: none; border: 0; background: transparent; color: var(--mute); font: inherit; font-weight: 550;
+  padding: 5px 13px; border-radius: 9px; cursor: pointer; transition: all .15s; white-space: nowrap; }
+.seg button:hover { color: var(--fg); }
+.seg button[aria-pressed="true"] { background: linear-gradient(135deg, var(--a1), var(--a2)); color: #fff; box-shadow: 0 4px 14px var(--glow1); }
+.seg.small button { padding: 3px 10px; font-size: 12px; }
+.live { display: flex; align-items: center; gap: 8px; color: var(--mute); font-size: 12.5px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 2s infinite; }
+.dot.off { background: var(--bad); animation: none; }
+@keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.5); } 70% { box-shadow: 0 0 0 8px rgba(52,211,153,0); } 100% { box-shadow: 0 0 0 0 rgba(52,211,153,0); } }
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow);
+  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+section { margin-top: 28px; }
+.sec-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin: 0 4px 12px; }
+h2 { margin: 0; font-size: 12px; font-weight: 650; letter-spacing: .09em; text-transform: uppercase; color: var(--mute); }
+.sec-note { color: var(--dim); font-size: 12.5px; margin-top: 3px; max-width: 70ch; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.kpi { padding: 18px 20px; }
+.kpi .label { color: var(--mute); font-size: 12.5px; }
+.kpi .value { font-size: 30px; font-weight: 650; letter-spacing: -.02em; margin-top: 4px; }
+.kpi .value small { font-size: 14px; font-weight: 500; color: var(--mute); margin-left: 3px; }
+.kpi .note { color: var(--dim); font-size: 12px; margin-top: 2px; }
+
+.peers { display: grid; grid-template-columns: repeat(auto-fill, minmax(228px, 1fr)); gap: 14px; }
+.peer { padding: 16px 16px 12px; cursor: pointer; transition: transform .15s, background .15s, border-color .15s; position: relative; overflow: hidden; }
+.peer:hover { background: var(--card-hover); transform: translateY(-2px); }
+.peer[aria-pressed="true"] { border-color: var(--a1); }
+.peer::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--c, var(--ok)); }
+.peer.down::before { background: var(--bad); }
+.peer-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.peer-name { font-size: 16px; font-weight: 650; display: flex; align-items: center; gap: 8px; }
+.peer-name i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: inline-block; }
+.pill { font-size: 11px; font-weight: 700; letter-spacing: .06em; padding: 3px 9px; border-radius: 999px;
+  color: var(--ok); background: color-mix(in srgb, var(--ok) 15%, transparent); }
+.pill.down { color: var(--bad); background: color-mix(in srgb, var(--bad) 16%, transparent); }
+.rtt { display: flex; align-items: baseline; gap: 6px; margin: 10px 0 2px; }
+.rtt .big { font-size: 30px; font-weight: 650; letter-spacing: -.02em; }
+.rtt .unit { color: var(--mute); font-size: 14px; }
+.rtt .sub { margin-left: auto; color: var(--mute); font-size: 12px; text-align: right; }
+.pcts { display: flex; gap: 14px; color: var(--mute); font-size: 12.5px; }
+.pcts b { color: var(--fg); font-weight: 600; margin-left: 3px; }
+.spark { display: block; width: 100%; height: 44px; margin: 10px 0 8px; }
+.foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--mute); font-size: 12px; }
+.foot b { color: var(--fg); font-weight: 600; }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); white-space: nowrap; }
+.badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); }
+
+.grid { display: grid; gap: 14px; margin-bottom: 14px; align-items: start; }
+.g-2-1 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+.g-1-1 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.g-1-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); }
+@media (max-width: 1000px) { .g-2-1, .g-1-1, .g-1-2 { grid-template-columns: 1fr; } }
+.panel { padding: 18px 20px; min-width: 0; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 4px; }
+.panel-head .title { font-weight: 650; font-size: 15px; }
+.panel-sub { color: var(--mute); font-size: 12.5px; margin-bottom: 10px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { appearance: none; border: 1px solid var(--line); background: transparent; color: var(--mute); font: inherit; font-size: 12px; font-weight: 550;
+  padding: 4px 11px; border-radius: 999px; cursor: pointer; transition: all .15s; }
+.chip:hover { color: var(--fg); }
+.chip[aria-pressed="true"] { color: var(--fg); border-color: var(--a1); background: color-mix(in srgb, var(--a1) 14%, transparent); }
+.chart { display: block; width: 100%; height: auto; overflow: visible; }
+#compare { position: relative; cursor: crosshair; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 10px; color: var(--mute); font-size: 12px; }
+.legend i { display: inline-block; width: 10px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.legend i.sw { height: 10px; width: 10px; border-radius: 3px; }
+.scale { display: inline-flex; align-items: center; gap: 8px; }
+.scale .bar { width: 170px; height: 10px; border-radius: 5px; }
+.empty { color: var(--mute); text-align: center; padding: 34px 0; }
+
+.cause { margin: 12px 0; }
+.cause .row { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 5px; }
+.cause .row span:last-child { color: var(--mute); }
+.cause .desc { color: var(--dim); font-size: 11.5px; margin-top: 3px; }
+.bar { height: 7px; border-radius: 99px; background: var(--grid); overflow: hidden; }
+.bar > div { height: 100%; border-radius: 99px; background: var(--c); }
+
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); padding: 0 12px 10px; }
+td { padding: 11px 12px; border-top: 1px solid var(--line); font-size: 13px; vertical-align: middle; }
+tbody tr:hover td { background: var(--card-hover); }
+.tablewrap { overflow-x: auto; }
+.status-ongoing { color: var(--bad); font-weight: 650; }
+.status-ok { color: var(--mute); }
+.note-small { color: var(--dim); font-size: 12px; margin-top: 10px; }
+footer { margin-top: 34px; text-align: center; color: var(--dim); font-size: 12px; }
+footer a { color: var(--mute); text-decoration: none; margin: 0 8px; }
+footer a:hover { color: var(--fg); text-decoration: underline; }
+.banner { margin-bottom: 18px; padding: 12px 16px; border-radius: 14px; color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); font-size: 13px; }
+[hidden] { display: none !important; }
+
+#tip { position: fixed; z-index: 50; pointer-events: none; background: var(--tipbg); color: var(--fg); border: 1px solid var(--line);
+  border-radius: 12px; padding: 9px 12px; font-size: 12px; line-height: 1.5; box-shadow: 0 12px 32px rgba(0,0,0,.35); max-width: 340px; display: none; white-space: pre-line; }
+#tip .t-head { font-weight: 650; margin-bottom: 4px; }
+#tip .t-row { display: flex; align-items: center; gap: 8px; white-space: normal; }
+#tip .t-row i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+#tip .t-row b { min-width: 52px; }
+#tip .t-row span { color: var(--mute); }
+#tip .t-row.down span { color: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="5" r="2.4" fill="currentColor"/><circle cx="5" cy="19" r="2.4" fill="currentColor"/><circle cx="19" cy="19" r="2.4" fill="currentColor"/><path d="M12 7.4v4.3M12 11.7l-5.6 5.6M12 11.7l5.6 5.6M7.4 19h9.2" stroke-opacity=".85"/></svg>
+      </div>
+      <div>
+        <h1>tcpmesh</h1>
+        <div class="site">Monitoring from <b id="site">&hellip;</b></div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="windows" role="group" aria-label="Time window"></div>
+      <div class="live"><span class="dot" id="dot"></span><span id="updated">Loading&hellip;</span></div>
+    </div>
+  </header>
+
+  <div class="banner" id="banner" hidden></div>
+
+  <section style="margin-top:0"><div class="kpis" id="kpis"></div></section>
+
+  <section>
+    <div class="sec-head"><div><h2>Peers</h2></div></div>
+    <div class="peers" id="peers"></div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>Compare over time</h2>
+        <div class="sec-note">Hover anywhere to read every peer at the same moment. If all peers move together the cause is likely local to this site; if only one moves, look at that path.</div>
+      </div>
+    </div>
+    <div class="card panel">
+      <div class="panel-head">
+        <div class="chips" id="chart-peers" role="group" aria-label="Peer"></div>
+        <div class="seg small" id="modes" role="group" aria-label="Scale"></div>
+      </div>
+      <div id="compare"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head">
+      <div>
+        <h2>Time-of-day patterns</h2>
+        <div class="sec-note" id="pattern-note"></div>
+      </div>
+      <div class="seg small" id="tzs" role="group" aria-label="Time zone"></div>
+    </div>
+    <div class="grid g-2-1">
+      <div class="card panel"><div class="panel-head"><div class="title">Disconnects by hour of day</div></div>
+        <div class="panel-sub">When outages begin. A tall bar at the same hour every day points to something scheduled.</div><div id="p-hours"></div><div class="legend" id="p-hours-legend"></div></div>
+      <div class="card panel"><div class="panel-head"><div class="title">Disconnects by weekday</div></div>
+        <div class="panel-sub">Weekly rhythms, such as a job that only runs on one day.</div><div id="p-week"></div></div>
+    </div>
+    <div class="grid g-1-1">
+      <div class="card panel"><div class="panel-head"><div class="title">Downtime calendar</div></div>
+        <div class="panel-sub">Each row is a day, each column an hour. Red = peers were down; the number is how many. A vertical stripe is a daily pattern.</div><div id="p-cal"></div></div>
+      <div class="card panel"><div class="panel-head"><div class="title">Latency by hour of day</div></div>
+        <div class="panel-sub">Typical latency per hour compared with each peer's own norm. Amber and red cells are hours that run slow.</div><div id="p-lat"></div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><div><h2>Outages</h2></div></div>
+    <div class="grid g-1-2" style="margin-bottom:0">
+      <div class="card panel"><div class="panel-head"><div class="title">Causes</div></div><div id="causes"></div></div>
+      <div class="card panel tablewrap" id="outages"></div>
+    </div>
+  </section>
+
+  <footer>
+    <span id="foot-window"></span> &middot; JSON:
+    <a href="/status">status</a><a href="/stats">stats</a><a href="/outages">outages</a><a href="/history">history</a><a href="/status.txt">status.txt</a>
+  </footer>
+</div>
+<div id="tip"></div>
+
+<script>
+"use strict";
+const PALETTE = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f472b6", "#fb923c", "#2dd4bf", "#818cf8"];
+const WINDOWS = [["1h", 3600], ["24h", 86400], ["7d", 604800], ["30d", 2592000]];
+const WSECS = Object.fromEntries(WINDOWS);
+const REFRESH_MS = 15000;
+const CAUSES = {
+  refused:           ["Connection refused",   "Host reachable but nothing is listening", "#f87171"],
+  unreachable:       ["Unreachable",          "No route to the host or network down",    "#fb923c"],
+  connect_timeout:   ["Connect timeout",      "Connection attempts unanswered (firewall drop or host off)", "#fbbf24"],
+  probe_timeout:     ["Probe timeout",        "Connected, but the echo never came back", "#facc15"],
+  keepalive_timeout: ["Keepalive timeout",    "Silent network failure caught by TCP keepalive", "#a78bfa"],
+  reset:             ["Connection reset",     "Peer or a middlebox reset the connection", "#f472b6"],
+  closed:            ["Closed by peer",       "Peer closed the connection cleanly",      "#38bdf8"],
+  corrupt:           ["Corrupted payload",    "Echo hash mismatch: data altered in transit", "#e879f9"],
+  protocol:          ["Protocol error",       "Malformed or unexpected message",         "#2dd4bf"],
+  other:             ["Other",                "Unclassified error",                      "#94a3b8"],
+};
+// Latency relative to a peer's own norm: [log2 ratio, r, g, b, alpha]
+const RATIO_STOPS = [
+  [-1, 56, 189, 248, .8], [-.3, 56, 189, 248, .2], [0, 148, 163, 184, .1],
+  [.32, 251, 191, 36, .45], [.585, 251, 191, 36, .8], [1, 248, 113, 113, .85], [2, 239, 68, 68, 1],
+];
+
+const state = { window: "24h", peer: "all", mode: "abs", tz: "local", data: null, hourly: null, hourlyKey: "", hourlyAt: 0, ok: false, fetched: 0 };
+
+const $ = (id) => document.getElementById(id);
+const SVGNS = "http://www.w3.org/2000/svg";
+const present = (v) => v !== null && v !== undefined && v !== false;
+function h(tag, attrs, ...kids) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (!present(v)) continue;
+    if (k === "class") node.className = v;
+    else if (k === "style") node.style.cssText = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (present(kid)) node.append(kid);
+  return node;
+}
+function s(tag, attrs, ...kids) {
+  const node = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) if (present(v)) node.setAttribute(k, v);
+  for (const kid of kids.flat()) if (present(kid)) node.append(kid);
+  return node;
+}
+
+const fmtMs = (v) => (!present(v) ? "\u2014" : v >= 100 ? Math.round(v).toString() : (Math.round(v * 10) / 10).toString());
+const fmtX = (v) => (+v.toFixed(2)) + "\u00d7";
+const fmtPct = (v) => (!present(v) ? "\u2014" : (v >= 99.995 ? "100" : v.toFixed(v >= 99 ? 2 : 1)) + "%");
+function fmtDur(sec) {
+  sec = Math.max(0, Math.round(sec));
+  if (sec < 60) return sec + "s";
+  const d = Math.floor(sec / 86400), hr = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+  if (d) return d + "d " + hr + "h";
+  if (hr) return hr + "h " + m + "m";
+  return m + "m " + (sec % 60) + "s";
+}
+const fmtAgo = (ts) => fmtDur(Date.now() / 1000 - ts) + " ago";
+const tzOpt = () => (state.tz === "utc" ? { timeZone: "UTC" } : {});
+function fmtTime(ts, withDate) {
+  const d = new Date(ts * 1000);
+  const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", ...tzOpt() });
+  return withDate ? d.toLocaleDateString([], { month: "short", day: "numeric", ...tzOpt() }) + ", " + t : t;
+}
+function parts(ts) {
+  const d = new Date(ts * 1000);
+  return state.tz === "utc"
+    ? { y: d.getUTCFullYear(), m: d.getUTCMonth(), d: d.getUTCDate(), h: d.getUTCHours(), wd: d.getUTCDay() }
+    : { y: d.getFullYear(), m: d.getMonth(), d: d.getDate(), h: d.getHours(), wd: d.getDay() };
+}
+const pad2 = (n) => String(n).padStart(2, "0");
+const cause = (k) => CAUSES[k] || CAUSES.other;
+const median = (a) => { if (!a.length) return null; const b = a.slice().sort((x, y) => x - y), m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+const tzName = () => (state.tz === "utc" ? "UTC" : Intl.DateTimeFormat().resolvedOptions().timeZone || "local time");
+
+function ratioColor(r) {
+  if (!present(r) || !isFinite(r) || r <= 0) return null;
+  const l = Math.max(-1, Math.min(2, Math.log2(r)));
+  for (let i = 1; i < RATIO_STOPS.length; i++) {
+    const a = RATIO_STOPS[i - 1], b = RATIO_STOPS[i];
+    if (l <= b[0]) {
+      const f = (l - a[0]) / (b[0] - a[0]), mix = (j) => a[j] + (b[j] - a[j]) * f;
+      return "rgba(" + Math.round(mix(1)) + "," + Math.round(mix(2)) + "," + Math.round(mix(3)) + "," + mix(4).toFixed(3) + ")";
+    }
+  }
+  return "rgba(239,68,68,1)";
+}
+
+function niceTicks(max, want, integer) {
+  if (!(max > 0)) max = 1;
+  const raw = max / (want || 5), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  let step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((x) => x >= raw) || mag * 10;
+  if (integer) step = Math.max(1, Math.ceil(step));
+  const top = Math.ceil(max / step - 1e-9) * step, ticks = [];
+  for (let v = 0; v <= top + 1e-9; v += step) ticks.push(+v.toFixed(6));
+  return { ticks, top };
+}
+
+/* ---------- tooltip ---------- */
+const tip = $("tip");
+function showTip(content, e) {
+  tip.replaceChildren(...[].concat(content));
+  tip.style.display = "block";
+  const w = tip.offsetWidth, hgt = tip.offsetHeight;
+  let x = e.clientX + 16, y = e.clientY + 16;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 16;
+  if (y + hgt > innerHeight - 8) y = e.clientY - hgt - 16;
+  tip.style.left = Math.max(8, x) + "px";
+  tip.style.top = Math.max(8, y) + "px";
+}
+const hideTip = () => { tip.style.display = "none"; };
+document.addEventListener("mousemove", (e) => {
+  const t = e.target.closest ? e.target.closest("[data-tip]") : null;
+  if (t) showTip(document.createTextNode(t.getAttribute("data-tip")), e);
+  else if (!e.target.closest || !e.target.closest("#compare")) hideTip();
+});
+
+/* ---------- data ---------- */
+async function getJSON(url) {
+  const r = await fetch(url, { headers: { Accept: "application/json" }, cache: "no-store" });
+  if (!r.ok) throw new Error(url + " " + r.status);
+  return r.json();
+}
+
+async function refresh() {
+  const w = state.window;
+  const needHourly = WSECS[w] >= 86400;
+  const hourlyStale = state.hourlyKey !== w || Date.now() - state.hourlyAt > 60000;
+  try {
+    const jobs = [getJSON("/status"), getJSON("/stats?window=" + w), getJSON("/outages?limit=1000&window=" + w), getJSON("/history?window=" + w)];
+    if (needHourly && hourlyStale) jobs.push(getJSON("/history?bucket=1h&window=" + w));
+    const [status, stats, outages, hist, hourly] = await Promise.all(jobs);
+    if (w !== state.window) return;
+    if (!needHourly) state.hourly = null;
+    else if (hourly) { state.hourly = hourly; state.hourlyKey = w; state.hourlyAt = Date.now(); }
+    state.data = { status, stats, outages, hist };
+    state.ok = true;
+    state.fetched = Date.now();
+    render();
+  } catch (e) {
+    state.ok = false;
+    renderLive();
+  }
+}
+
+function renderLive() {
+  $("dot").classList.toggle("off", !state.ok);
+  $("updated").textContent = !state.fetched ? (state.ok ? "Loading\u2026" : "Cannot reach the API")
+    : state.ok ? "Updated " + Math.max(0, Math.round((Date.now() - state.fetched) / 1000)) + "s ago"
+    : "Connection lost \u2014 last update " + Math.round((Date.now() - state.fetched) / 1000) + "s ago";
+}
+
+function segment(box, options, current, onpick) {
+  box.replaceChildren(...options.map(([value, label]) =>
+    h("button", { type: "button", "aria-pressed": String(value === current), onclick: () => onpick(value) }, label)));
+}
+
+function syncHash() {
+  const extra = new URLSearchParams();
+  if (state.mode !== "abs") extra.set("mode", state.mode);
+  if (state.tz !== "local") extra.set("tz", state.tz);
+  const query = extra.toString();
+  history.replaceState(null, "", "#" + state.window + (state.peer === "all" ? "" : "/" + encodeURIComponent(state.peer)) + (query ? "?" + query : ""));
+}
+function setWindow(label) { state.window = label; syncHash(); refresh(); }
+function setPeer(name) { state.peer = name; syncHash(); renderPeers(peerList()); renderCompare(peerList()); renderPatterns(peerList()); }
+const pick = (name) => setPeer(state.peer === name ? "all" : name);
+
+function peerList() {
+  const { status, stats } = state.data;
+  return status.peers.map((p, i) => ({
+    live: p, name: p.name,
+    stats: stats.peers.find((x) => x.name === p.name) || null,
+    color: PALETTE[i % PALETTE.length],
+  }));
+}
+
+function render() {
+  const { status, stats, outages } = state.data;
+  $("site").textContent = status.site;
+  $("foot-window").textContent = "Rolling window: " + stats.window + " (max " + fmtDur(stats.max_window_seconds).replace(/ 0h$/, "") + ")";
+  const banner = $("banner");
+  banner.hidden = stats.persistent;
+  if (!stats.persistent) banner.textContent = "History is kept in memory only and will be lost on restart. Mount a volume at /data to persist it.";
+  segment($("windows"), WINDOWS.filter(([, secs]) => secs <= stats.max_window_seconds).map(([label]) => [label, label]), state.window, setWindow);
+  const peers = peerList();
+  if (state.peer !== "all" && !peers.some((p) => p.name === state.peer)) state.peer = "all";
+  renderKpis(peers, outages);
+  renderPeers(peers);
+  renderCompare(peers);
+  renderPatterns(peers);
+  renderCauses(peers);
+  renderOutages(outages);
+  renderLive();
+}
+
+/* ---------- kpis and peer cards ---------- */
+function kpi(label, value, unit, note) {
+  return h("div", { class: "card kpi" }, h("div", { class: "label" }, label),
+    h("div", { class: "value num" }, value, unit ? h("small", {}, unit) : null), h("div", { class: "note" }, note || "\u00a0"));
+}
+
+function renderKpis(peers, outages) {
+  const online = peers.filter((p) => p.live.connected).length;
+  const p50s = peers.map((p) => p.stats && p.stats.latency_ms.p50).filter(present).sort((a, b) => a - b);
+  const med = p50s.length ? p50s[Math.floor(p50s.length / 2)] : null;
+  const ups = peers.map((p) => p.stats && p.stats.uptime_percent).filter(present);
+  const uptime = ups.length ? ups.reduce((a, b) => a + b, 0) / ups.length : null;
+  const total = peers.reduce((n, p) => n + (p.stats ? p.stats.outages : 0), 0);
+  $("kpis").replaceChildren(
+    kpi("Peers online", online + " / " + peers.length, "", online === peers.length ? "All peers connected" : (peers.length - online) + " down right now"),
+    kpi("Median RTT", fmtMs(med), med === null ? "" : "ms", "p50 across peers"),
+    kpi("Average uptime", fmtPct(uptime), "", "over " + state.data.stats.window),
+    kpi("Outages", String(total), "", total ? outages.outages.filter((o) => o.ongoing).length + " ongoing" : "None in this window"),
+  );
+}
+
+function renderPeers(peers) {
+  const { hist, outages } = state.data;
+  $("peers").replaceChildren(...peers.map((p) => {
+    const st = p.stats, lat = st ? st.latency_ms : {}, live = p.live, down = !live.connected;
+    const sub = down ? (live.outage ? "Down for " + fmtDur(Date.now() / 1000 - live.outage.started) : "Not connected")
+      : (live.latency_ms === null ? "Waiting for first probe" : "live");
+    const last = live.last_failure;
+    return h("div", { class: "card peer" + (down ? " down" : ""), style: "--c:" + p.color, role: "button", tabindex: "0", "aria-pressed": String(state.peer === p.name),
+        onclick: () => pick(p.name), onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(p.name); } } },
+      h("div", { class: "peer-top" }, h("div", { class: "peer-name" }, h("i"), p.name), h("span", { class: "pill" + (down ? " down" : "") }, down ? "DOWN" : "UP")),
+      h("div", { class: "rtt num" },
+        h("span", { class: "big" }, down ? "\u2014" : fmtMs(live.latency_ms)), h("span", { class: "unit" }, down || live.latency_ms === null ? "" : "ms"),
+        h("span", { class: "sub" }, sub, down && live.outage ? h("br") : null,
+          down && live.outage ? h("span", { style: "color:" + cause(live.outage.last_reason)[2] }, cause(live.outage.last_reason)[0]) : null)),
+      h("div", { class: "pcts num" }, ["p50", "p95", "p99"].map((k) => h("span", {}, k, h("b", {}, fmtMs(lat[k])))), h("span", {}, "ms")),
+      sparkline(hist.peers[p.name] || [], hist, p.color, outages.outages.filter((o) => o.peer === p.name)),
+      h("div", { class: "foot num" },
+        h("span", {}, "Success ", h("b", {}, fmtPct(st && st.success_rate))),
+        h("span", {}, "Uptime ", h("b", {}, fmtPct(st && st.uptime_percent))),
+        last ? h("span", { class: "badge", style: "--c:" + cause(last.reason)[2], title: "Last failure " + fmtAgo(last.time) }, cause(last.reason)[0]) : h("span", {}, "No failures")));
+  }));
+}
+
+function sparkline(points, hist, c, outs) {
+  const W = 260, H = 58, t0 = hist.start, t1 = hist.end, span = Math.max(1, t1 - t0);
+  const vals = points.filter((p) => p.p50 !== null);
+  const svg = s("svg", { class: "spark", viewBox: "0 0 " + W + " " + H, preserveAspectRatio: "none" });
+  if (!vals.length) { svg.append(s("line", { x1: 0, x2: W, y1: H - 1, y2: H - 1, stroke: "var(--grid)" })); return svg; }
+  const max = Math.max(...vals.map((p) => (p.p95 !== null ? p.p95 : p.p50))) * 1.15 || 1;
+  const x = (t) => ((t - t0) / span) * W, y = (v) => H - 3 - (v / max) * (H - 8);
+  const id = "g" + Math.random().toString(36).slice(2, 8);
+  svg.append(s("defs", {}, s("linearGradient", { id, x1: 0, y1: 0, x2: 0, y2: 1 },
+    s("stop", { offset: "0", "stop-color": c, "stop-opacity": ".38" }), s("stop", { offset: "1", "stop-color": c, "stop-opacity": "0" }))));
+  for (const o of outs) {
+    const a = Math.max(x(o.started), 0), b = Math.min(x(o.ended || t1), W);
+    if (b > a) svg.append(s("rect", { x: a, y: 0, width: Math.max(b - a, 1.5), height: H, fill: "var(--bad)", opacity: ".22" }));
+  }
+  let line = "", area = "";
+  for (const run of runsFor(points, outs, hist.bucket_seconds, (p) => p.p50)) {
+    const pts = run.map((p) => [x(p.t + hist.bucket_seconds / 2), y(p.p50)]), d = pts.map((q) => q[0].toFixed(1) + " " + q[1].toFixed(1)).join("L");
+    line += "M" + d;
+    area += "M" + pts[0][0].toFixed(1) + " " + H + "L" + d + "L" + pts[pts.length - 1][0].toFixed(1) + " " + H + "Z";
+  }
+  svg.append(s("path", { d: area, fill: "url(#" + id + ")" }), s("path", { d: line, fill: "none", stroke: c, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round", "vector-effect": "non-scaling-stroke" }));
+  return svg;
+}
+
+// Split buckets with data into continuous runs; a run breaks over an outage or a long gap.
+function runsFor(points, outs, bucket, valueOf) {
+  const runs = [];
+  let run = [], prev = null;
+  for (const p of points) {
+    if (!present(valueOf(p))) continue;
+    if (prev) {
+      const gapBuckets = (p.t - prev.t) / bucket;
+      const hit = outs.some((o) => o.started < p.t && (o.ended === null || o.ended > prev.t + bucket));
+      if (gapBuckets > 3 || hit) { runs.push(run); run = []; }
+    }
+    run.push(p);
+    prev = p;
+  }
+  if (run.length) runs.push(run);
+  return runs;
+}
+
+/* ---------- compare over time ---------- */
+const CW = 900, CL = 84, CR = 14;
+
+function renderCompare(peers) {
+  const { hist, outages, stats } = state.data;
+  segment($("modes"), [["abs", "Milliseconds"], ["rel", "Relative to each peer's norm"]], state.mode, (m) => { state.mode = m; syncHash(); renderCompare(peers); });
+  $("chart-peers").replaceChildren(...[["all", "All peers"], ...peers.map((p) => [p.name, p.name])].map(([v, label]) =>
+    h("button", { class: "chip", type: "button", "aria-pressed": String(state.peer === v), onclick: () => setPeer(v) }, label)));
+  const base = {};
+  for (const p of peers) base[p.name] = p.stats && p.stats.latency_ms.p50;
+  const chosen = state.peer === "all" ? peers : peers.filter((p) => p.name === state.peer);
+  const rel = state.mode === "rel";
+  const pw = CW - CL - CR, t0 = hist.start, span = Math.max(1, hist.end - hist.start);
+  const geo = { pw, t0, span, x: (t) => CL + ((t - t0) / span) * pw };
+  const line = lineChart(chosen, hist, outages.outages, rel, base, geo, chosen.length === 1);
+  const strip = timeline(peers, hist, outages.outages, base, geo);
+  const wrap = $("compare");
+  wrap.replaceChildren(line.svg, strip.svg);
+  crosshair(wrap, [line, strip], peers, hist, outages.outages, base, geo, rel);
+  const stops = RATIO_STOPS.map((st) => "rgba(" + st[1] + "," + st[2] + "," + st[3] + "," + st[4] + ") " + Math.round(((st[0] + 1) / 3) * 100) + "%").join(",");
+  $("legend").replaceChildren(
+    ...chosen.map((p) => h("span", {}, h("i", { style: "background:" + p.color }), p.name + (chosen.length === 1 ? " p50, with p95 range" : " p50"))),
+    h("span", { class: "scale" }, "Timeline:", h("span", {}, "faster"), h("span", { class: "bar", style: "background:linear-gradient(90deg," + stops + ")" }), h("span", {}, "slower than usual")),
+    h("span", {}, h("i", { class: "sw", style: "background:var(--bad)" }), "outage (coloured by cause)"));
+}
+
+function lineChart(chosen, hist, outs, rel, base, geo, single) {
+  const H = 230, T = 12, B = 28, ph = H - T - B;
+  const svg = s("svg", { class: "chart", viewBox: "0 0 " + CW + " " + H, role: "img", "aria-label": "Latency over time" });
+  const val = (v, name) => (rel ? v / base[name] : v);
+  const usable = chosen.filter((p) => !rel || base[p.name]);
+  let max = rel ? 1.2 : 0;
+  for (const p of usable) for (const pt of hist.peers[p.name] || []) if (pt.p50 !== null) max = Math.max(max, val(single && pt.p95 !== null ? pt.p95 : pt.p50, p.name));
+  if (!usable.length || max === 0) {
+    svg.append(s("text", { x: CW / 2, y: H / 2, "text-anchor": "middle", fill: "var(--mute)", "font-size": 14 }, "No successful probes in this window yet"));
+    return { svg, top: T, bottom: T + ph };
+  }
+  const { ticks, top } = niceTicks(max * 1.05, 5, false);
+  const y = (v) => T + ph - (v / top) * ph;
+  for (const v of ticks) {
+    svg.append(s("line", { x1: CL, x2: CW - CR, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-dasharray": v === 0 ? null : "3 4" }),
+      s("text", { x: CL - 8, y: y(v) + 4, "text-anchor": "end", fill: "var(--mute)", "font-size": 11 }, rel ? fmtX(v) : fmtMs(v)));
+  }
+  svg.append(s("text", { x: 6, y: T + 8, fill: "var(--dim)", "font-size": 10 }, rel ? "vs. norm" : "ms"));
+  if (rel) svg.append(s("line", { x1: CL, x2: CW - CR, y1: y(1), y2: y(1), stroke: "var(--a1)", "stroke-width": 1.2, "stroke-dasharray": "5 4", opacity: ".8" }));
+  timeAxis(svg, geo, H - 8);
+  const names = new Set(chosen.map((p) => p.name));
+  for (const o of outs) {
+    if (!names.has(o.peer)) continue;
+    const a = Math.max(geo.x(o.started), CL), b = Math.min(geo.x(o.ended || hist.end), CW - CR);
+    if (b >= a) svg.append(s("rect", { x: a, y: T, width: Math.max(b - a, 2), height: ph, fill: "var(--bad)", opacity: single ? ".16" : ".08" }));
+  }
+  for (const p of usable) {
+    const pts = hist.peers[p.name] || [], mine = outs.filter((o) => o.peer === p.name);
+    let d = "", band = "";
+    for (const run of runsFor(pts, mine, hist.bucket_seconds, (q) => q.p50)) {
+      const px = (q) => geo.x(q.t + hist.bucket_seconds / 2).toFixed(1);
+      d += "M" + run.map((q) => px(q) + " " + y(val(q.p50, p.name)).toFixed(1)).join("L");
+      if (single) band += "M" + run.map((q) => px(q) + " " + y(val(q.p95 !== null ? q.p95 : q.p50, p.name)).toFixed(1)).join("L") + "L" + run.slice().reverse().map((q) => px(q) + " " + y(val(q.p50, p.name)).toFixed(1)).join("L") + "Z";
+    }
+    if (single) svg.append(s("path", { d: band, fill: p.color, opacity: ".26" }));
+    svg.append(s("path", { d, fill: "none", stroke: p.color, "stroke-width": single ? 2.4 : 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    if (single) for (const q of pts) if (q.failures) svg.append(s("circle", { cx: geo.x(q.t + hist.bucket_seconds / 2), cy: T + ph - 4, r: 3.5, fill: "var(--bad)", "data-tip": q.failures + " failed probe" + (q.failures > 1 ? "s" : "") + " around " + fmtTime(q.t, true) }));
+  }
+  return { svg, top: T, bottom: T + ph };
+}
+
+function timeAxis(svg, geo, ty) {
+  const withDate = state.data.hist.window_seconds > 86400;
+  for (let i = 0; i <= 4; i++) {
+    const t = geo.t0 + (geo.span * i) / 4;
+    svg.append(s("text", { x: geo.x(t), y: ty, "text-anchor": i === 0 ? "start" : i === 4 ? "end" : "middle", fill: "var(--mute)", "font-size": 11 }, fmtTime(t, withDate)));
+  }
+}
+
+function timeline(peers, hist, outs, base, geo) {
+  const ROW = 24, GAP = 5, T = 4, B = 26, H = T + peers.length * (ROW + GAP) + B;
+  const svg = s("svg", { class: "chart", viewBox: "0 0 " + CW + " " + H, role: "img", "aria-label": "Latency heat strip and outages per peer", style: "margin-top:6px" });
+  const cw = (hist.bucket_seconds / geo.span) * geo.pw;
+  peers.forEach((p, i) => {
+    const y0 = T + i * (ROW + GAP), sel = state.peer === p.name;
+    svg.append(s("text", { x: CL - 10, y: y0 + ROW / 2 + 4, "text-anchor": "end", fill: sel ? "var(--fg)" : "var(--mute)", "font-size": 12, "font-weight": sel ? 700 : 500 }, p.name));
+    svg.append(s("rect", { x: CL, y: y0, width: geo.pw, height: ROW, rx: 5, fill: "var(--grid)", opacity: ".5" }));
+    for (const pt of hist.peers[p.name] || []) {
+      const fill = pt.p50 !== null ? ratioColor(pt.p50 / base[p.name]) : null;
+      if (fill) svg.append(s("rect", { x: geo.x(pt.t), y: y0, width: Math.max(cw + .6, 1), height: ROW, fill }));
+    }
+    for (const o of outs) {
+      if (o.peer !== p.name) continue;
+      const a = Math.max(geo.x(o.started), CL), b = Math.min(geo.x(o.ended || hist.end), CL + geo.pw);
+      if (b < a) continue;
+      svg.append(s("rect", { x: a, y: y0, width: Math.max(b - a, 2), height: ROW, fill: "var(--bad)", opacity: ".16" }),
+        s("rect", { x: a, y: y0 + ROW - 7, width: Math.max(b - a, 2.5), height: 7, rx: 2, fill: cause(o.reason)[2] }));
+    }
+  });
+  timeAxis(svg, geo, H - 6);
+  return { svg, top: T, bottom: H - B };
+}
+
+function crosshair(wrap, charts, peers, hist, outs, base, geo, rel) {
+  const guides = charts.map((c) => {
+    const g = s("line", { y1: c.top, y2: c.bottom, stroke: "var(--fg)", "stroke-opacity": ".55", "stroke-width": 1, visibility: "hidden", "pointer-events": "none" });
+    c.svg.append(g);
+    return g;
+  });
+  const clear = () => { guides.forEach((g) => g.setAttribute("visibility", "hidden")); hideTip(); };
+  wrap.addEventListener("mouseleave", clear);
+  wrap.addEventListener("mousemove", (e) => {
+    const r = wrap.getBoundingClientRect(), xv = ((e.clientX - r.left) / r.width) * CW;
+    if (xv < CL || xv > CW - CR) { clear(); return; }
+    const t = geo.t0 + ((xv - CL) / geo.pw) * geo.span;
+    guides.forEach((g) => { g.setAttribute("x1", xv); g.setAttribute("x2", xv); g.setAttribute("visibility", "visible"); });
+    const rows = peers.map((p) => {
+      const pts = hist.peers[p.name] || [];
+      const pt = pts[Math.max(0, Math.min(pts.length - 1, Math.floor((t - hist.start) / hist.bucket_seconds)))];
+      const o = outs.find((q) => q.peer === p.name && q.started <= t && t <= (q.ended || hist.end));
+      let text, down = false;
+      if (o) { text = "DOWN \u00b7 " + cause(o.reason)[0]; down = true; }
+      else if (pt && pt.p50 !== null) text = fmtMs(pt.p50) + " ms \u00b7 p95 " + fmtMs(pt.p95) + (base[p.name] ? " \u00b7 " + fmtX(pt.p50 / base[p.name]) : "");
+      else text = "no data";
+      return h("div", { class: "t-row" + (down ? " down" : "") }, h("i", { style: "background:" + p.color }), h("b", {}, p.name), h("span", {}, text));
+    });
+    showTip([h("div", { class: "t-head" }, fmtTime(t, true)), ...rows], e);
+  });
+}
+
+/* ---------- time-of-day patterns ---------- */
+function renderPatterns(peers) {
+  const { outages } = state.data;
+  segment($("tzs"), [["local", "Local"], ["utc", "UTC"]], state.tz, (v) => { state.tz = v; syncHash(); renderCompare(peerList()); renderPatterns(peerList()); renderOutages(state.data.outages); });
+  const days = WSECS[state.window] / 86400;
+  $("pattern-note").textContent = "Hours are shown in " + tzName() + ". " + (days < 7 ? "Patterns need several days of history; choose 7d or 30d for a clear picture." :
+    "Based on " + outages.outages.length + " outages in the last " + state.window + (outages.truncated ? " (the most recent 1000 only)" : "") + ".");
+  const chosen = state.peer === "all" ? peers : peers.filter((p) => p.name === state.peer);
+  const names = chosen.map((p) => p.name), color = Object.fromEntries(peers.map((p) => [p.name, p.color]));
+  const nowSec = Date.now() / 1000;
+
+  const byHour = Array.from({ length: 24 }, () => ({})), byDay = Array.from({ length: 7 }, () => ({})), cal = new Map();
+  for (const o of outages.outages) {
+    if (!names.includes(o.peer)) continue;
+    const p = parts(o.started);
+    byHour[p.h][o.peer] = (byHour[p.h][o.peer] || 0) + 1;
+    byDay[p.wd][o.peer] = (byDay[p.wd][o.peer] || 0) + 1;
+    const a = o.started, b = o.ended || nowSec;
+    for (let t = Math.floor(a / 3600) * 3600; t < b; t += 3600) {
+      const ov = Math.min(b, t + 3600) - Math.max(a, t);
+      if (ov <= 0) continue;
+      const m = parts(t + 1800), key = m.y + "-" + m.m + "-" + m.d;
+      const day = cal.get(key) || cal.set(key, Array.from({ length: 24 }, () => ({}))).get(key);
+      const cell = day[m.h];
+      cell[o.peer] = cell[o.peer] || { sec: 0, reason: o.reason };
+      cell[o.peer].sec += ov;
+    }
+  }
+  const hourLabels = (i) => pad2(i) + ":00";
+  $("p-hours").replaceChildren(stackedBars(byHour, 24, (i) => (i % 3 === 0 ? pad2(i) : ""), hourLabels, names, color, 760, 230));
+  const WEEK = [1, 2, 3, 4, 5, 6, 0], WN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  $("p-week").replaceChildren(stackedBars(WEEK.map((d) => byDay[d]), 7, (i) => WN[WEEK[i]], (i) => WN[WEEK[i]], names, color, 380, 230));
+  $("p-hours-legend").replaceChildren(...chosen.map((p) => h("span", {}, h("i", { class: "sw", style: "background:" + p.color }), p.name)));
+
+  // downtime calendar
+  const dayKeys = [];
+  for (let k = Math.ceil(WSECS[state.window] / 86400); k >= 0; k--) {
+    const m = parts(nowSec - k * 86400), key = m.y + "-" + m.m + "-" + m.d;
+    if (!dayKeys.some((d) => d.key === key)) dayKeys.push({ key, m });
+  }
+  const calRows = dayKeys.map(({ key, m }) => {
+    const day = cal.get(key) || [];
+    const label = new Date(Date.UTC(m.y, m.m, m.d, 12)).toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+    return { label, cells: Array.from({ length: 24 }, (_, hr) => {
+      const c = day[hr] || {}, list = Object.entries(c);
+      if (!list.length) return { fill: null, tip: label + ", " + pad2(hr) + ":00\nNo downtime" };
+      const sec = list.reduce((n, [, v]) => n + v.sec, 0);
+      return {
+        fill: "rgba(248,113,113," + (0.25 + 0.75 * Math.sqrt(Math.min(sec, 3600) / 3600)).toFixed(2) + ")",
+        text: list.length > 1 ? String(list.length) : "",
+        tip: label + ", " + pad2(hr) + ":00\n" + list.map(([n, v]) => n + ": " + fmtDur(v.sec) + " (" + cause(v.reason)[0] + ")").join("\n"),
+      };
+    }) };
+  });
+  $("p-cal").replaceChildren(hourGrid(calRows, 14, (i) => (i % 3 === 0 ? pad2(i) : "")));
+
+  // latency by hour of day
+  const hourly = state.hourly;
+  if (!hourly) { $("p-lat").replaceChildren(h("div", { class: "empty" }, "Choose 24h or longer to see latency by hour of day")); return; }
+  const latRows = peers.map((p) => {
+    const pts = (hourly.peers[p.name] || []).filter((q) => q.p50 !== null);
+    const norm = median(pts.map((q) => q.p50)), groups = Array.from({ length: 24 }, () => []);
+    for (const q of pts) groups[parts(q.t + 1800).h].push(q);
+    return { label: p.name, strong: state.peer === p.name, cells: groups.map((g, hr) => {
+      if (!g.length || !norm) return { fill: null, tip: p.name + ", " + pad2(hr) + ":00\nNo data" };
+      const typ = median(g.map((q) => q.p50)), worst = Math.max(...g.map((q) => (q.p95 !== null ? q.p95 : q.p50)));
+      return { fill: ratioColor(typ / norm), text: fmtMs(typ), tip: p.name + ", " + pad2(hr) + ":00\ntypical " + fmtMs(typ) + " ms (" + fmtX(typ / norm) + " its norm)\nworst p95 " + fmtMs(worst) + " ms\n" + g.length + " day" + (g.length === 1 ? "" : "s") + " sampled" };
+    }) };
+  });
+  $("p-lat").replaceChildren(hourGrid(latRows, 26, (i) => (i % 3 === 0 ? pad2(i) : "")));
+}
+
+function stackedBars(data, n, label, tipLabel, names, color, W, H) {
+  const L = 34, R = 8, T = 14, B = 24, pw = W - L - R, ph = H - T - B;
+  const totals = data.map((d) => Object.values(d).reduce((a, b) => a + b, 0)), max = Math.max(...totals, 0);
+  const svg = s("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img" });
+  const { ticks, top } = niceTicks(Math.max(max, 1), 4, true);
+  const y = (v) => T + ph - (v / top) * ph;
+  for (const v of ticks) svg.append(s("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: "var(--grid)", "stroke-dasharray": v === 0 ? null : "3 4" }), s("text", { x: L - 7, y: y(v) + 4, "text-anchor": "end", fill: "var(--mute)", "font-size": 11 }, v));
+  const slot = pw / n, bw = Math.min(slot * 0.7, 34);
+  for (let i = 0; i < n; i++) {
+    const x = L + slot * i + (slot - bw) / 2;
+    let acc = 0;
+    const lines = [];
+    for (const name of names) {
+      const v = data[i][name] || 0;
+      if (!v) continue;
+      svg.append(s("rect", { x, y: y(acc + v), width: bw, height: Math.max(y(acc) - y(acc + v), 1), rx: 2, fill: color[name] }));
+      acc += v;
+      lines.push(name + ": " + v);
+    }
+    svg.append(s("rect", { x: L + slot * i, y: T, width: slot, height: ph, fill: "transparent", "data-tip": tipLabel(i) + "\n" + (lines.length ? lines.join("\n") : "No disconnects") }));
+    if (acc) svg.append(s("text", { x: x + bw / 2, y: y(acc) - 4, "text-anchor": "middle", fill: "var(--fg)", "font-size": 11, "font-weight": 600, "pointer-events": "none" }, acc));
+    svg.append(s("text", { x: x + bw / 2, y: H - 7, "text-anchor": "middle", fill: "var(--mute)", "font-size": 11 }, label(i)));
+  }
+  if (max === 0) svg.append(s("text", { x: L + pw / 2, y: T + ph / 2, "text-anchor": "middle", fill: "var(--mute)", "font-size": 13 }, "No disconnects recorded"));
+  return svg;
+}
+
+// rows: [{label, strong?, cells: [{fill, text?, tip}] x 24}]
+function hourGrid(rows, cellH, hourLabel) {
+  const W = 620, L = 76, R = 4, T = 18, GAP = 2, pw = W - L - R, cw = pw / 24, H = T + rows.length * (cellH + GAP) + 4;
+  const svg = s("svg", { class: "chart", viewBox: "0 0 " + W + " " + H, role: "img" });
+  for (let i = 0; i < 24; i++) { const t = hourLabel(i); if (t) svg.append(s("text", { x: L + cw * i + cw / 2, y: 11, "text-anchor": "middle", fill: "var(--mute)", "font-size": 10 }, t)); }
+  rows.forEach((row, r) => {
+    const y = T + r * (cellH + GAP);
+    svg.append(s("text", { x: L - 8, y: y + cellH / 2 + 4, "text-anchor": "end", fill: row.strong ? "var(--fg)" : "var(--mute)", "font-size": 11, "font-weight": row.strong ? 700 : 500 }, row.label));
+    row.cells.forEach((c, i) => {
+      svg.append(s("rect", { x: L + cw * i + 1, y, width: cw - 2, height: cellH, rx: 3, fill: c.fill || "var(--grid)", opacity: c.fill ? 1 : ".35", "data-tip": c.tip }));
+      if (c.text) svg.append(s("text", { x: L + cw * i + cw / 2, y: y + cellH / 2 + 3.5, "text-anchor": "middle", fill: "var(--fg)", "font-size": 9.5, "font-weight": 600, "pointer-events": "none" }, c.text));
+    });
+  });
+  return svg;
+}
+
+/* ---------- causes and outage table ---------- */
+function renderCauses(peers) {
+  const totals = {};
+  for (const p of peers) for (const [k, n] of Object.entries((p.stats && p.stats.outages_by_reason) || {})) totals[k] = (totals[k] || 0) + n;
+  const entries = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+  const max = entries.length ? entries[0][1] : 1;
+  $("causes").replaceChildren(...(entries.length ? entries.map(([k, n]) => h("div", { class: "cause", style: "--c:" + cause(k)[2] },
+    h("div", { class: "row" }, h("span", {}, cause(k)[0]), h("span", { class: "num" }, n + (n === 1 ? " outage" : " outages"))),
+    h("div", { class: "bar" }, h("div", { style: "width:" + Math.max(4, (n / max) * 100) + "%" })),
+    h("div", { class: "desc" }, cause(k)[1]))) : [h("div", { class: "empty" }, "No outages in this window")]));
+}
+
+function renderOutages(data) {
+  const rows = data.outages, box = $("outages");
+  if (!rows.length) { box.replaceChildren(h("div", { class: "title", style: "font-weight:650;font-size:15px;margin-bottom:4px" }, "History"), h("div", { class: "empty" }, "No outages recorded in the last " + data.window)); return; }
+  box.replaceChildren(h("div", { class: "panel-head" }, h("div", { class: "title" }, "History")), h("table", {},
+    h("thead", {}, h("tr", {}, ["Peer", "Cause", "Started", "Duration", "Attempts", "Status"].map((c) => h("th", {}, c)))),
+    h("tbody", {}, rows.slice(0, 100).map((o) => h("tr", {},
+      h("td", {}, h("b", {}, o.peer)),
+      h("td", {}, h("span", { class: "badge", style: "--c:" + cause(o.reason)[2], title: cause(o.reason)[1] }, cause(o.reason)[0]),
+        o.last_reason !== o.reason ? h("span", { style: "color:var(--mute);margin-left:8px;font-size:12px", title: cause(o.last_reason)[1] }, "\u2192 " + cause(o.last_reason)[0]) : null),
+      h("td", { class: "num", title: new Date(o.started * 1000).toLocaleString() }, fmtTime(o.started, true)),
+      h("td", { class: "num" }, fmtDur(o.duration_seconds)),
+      h("td", { class: "num" }, String(o.failures)),
+      h("td", { class: o.ongoing ? "status-ongoing" : "status-ok" }, o.ongoing ? "Ongoing" : o.interrupted ? "Ended (monitor restarted)" : "Recovered " + fmtAgo(o.ended)))))),
+    rows.length > 100 ? h("div", { class: "note-small" }, "Showing the 100 most recent of " + rows.length + " outages in this window.") : null);
+}
+
+const [hashPath, hashQuery] = decodeURIComponent(location.hash.slice(1)).split("?");
+const [initialWindow, initialPeer] = hashPath.split("/");
+const hashParams = new URLSearchParams(hashQuery || "");
+if (WSECS[initialWindow]) state.window = initialWindow;
+if (initialPeer) state.peer = initialPeer;
+if (hashParams.get("mode") === "rel") state.mode = "rel";
+if (hashParams.get("tz") === "utc") state.tz = "utc";
+segment($("windows"), WINDOWS.map(([label]) => [label, label]), state.window, setWindow);
+refresh();
+setInterval(refresh, REFRESH_MS);
+setInterval(renderLive, 1000);
+</script>
+</body>
+</html>

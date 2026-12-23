@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 
 from tcpmesh.config import Settings, settings
+from tcpmesh.history import HistoryStore
 from tcpmesh.mesh import (
     MQTTClient,
     MessageHandler,
@@ -70,7 +71,10 @@ def test_only_matching_valid_response_marks_peer_connected(monkeypatch: pytest.M
     monkeypatch.setattr("tcpmesh.mesh.random.randint", lambda _minimum, _maximum: 6)
     mqtt = MagicMock(spec=MQTTClient)
     address = ("127.0.0.1", 12345)
-    daemon = TCPMeshDaemon("127.0.0.1", 0, [address], mqtt)
+    history = HistoryStore()
+    daemon = TCPMeshDaemon(
+        "127.0.0.1", 0, [address], mqtt, history=history, peer_names={address: "Office"}
+    )
     sender, receiver = socket.socketpair()
     try:
         daemon.connections[address] = sender
@@ -90,6 +94,8 @@ def test_only_matching_valid_response_marks_peer_connected(monkeypatch: pytest.M
         mqtt.send_connection_status.assert_called_once_with(address, True)
         mqtt.send_latency_measurement.assert_called_once()
         assert address not in daemon.sent_prompts
+        stats = history.stats(["Office"], 86400)[0]
+        assert (stats["successes"], stats["failures"]) == (1, 0)
 
         with pytest.raises(ValueError, match="outstanding"):
             daemon.process_message(json.dumps(response), sender, address)
@@ -203,7 +209,10 @@ def test_blocked_large_send_does_not_prevent_probe_timeout(
     monkeypatch.setattr("tcpmesh.mesh.PROBE_TIMEOUT", 0.1)
     mqtt = MagicMock(spec=MQTTClient)
     address = ("127.0.0.1", 12345)
-    daemon = TCPMeshDaemon("127.0.0.1", 0, [address], mqtt)
+    history = HistoryStore()
+    daemon = TCPMeshDaemon(
+        "127.0.0.1", 0, [address], mqtt, history=history, peer_names={address: "Office"}
+    )
     sender, receiver = socket.socketpair()
     sender.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 1024)
     daemon.connections[address] = sender
@@ -216,6 +225,9 @@ def test_blocked_large_send_does_not_prevent_probe_timeout(
         while not mqtt.send_connection_status.called and time.monotonic() < deadline:
             time.sleep(0.01)
         mqtt.send_connection_status.assert_called_once_with(address, False)
+        [outage] = history.outages(86400)
+        assert (outage["peer"], outage["reason"]) == ("Office", "probe_timeout")
+        assert history.stats(["Office"], 86400)[0]["failures"] == 1
     finally:
         daemon.running = False
         receiver.close()
@@ -224,3 +236,55 @@ def test_blocked_large_send_does_not_prevent_probe_timeout(
         monitor.join(timeout=2)
         assert not sending.is_alive()
         assert not monitor.is_alive()
+
+
+def test_corrupted_echo_is_classified_and_recorded_as_failed_probe(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("tcpmesh.mesh.random.randint", lambda _minimum, _maximum: 6)
+    address = ("127.0.0.1", 12345)
+    history = HistoryStore()
+    daemon = TCPMeshDaemon(
+        "127.0.0.1", 0, [address], MagicMock(spec=MQTTClient),
+        history=history, peer_names={address: "Office"},
+    )
+    sender, receiver = socket.socketpair()
+    receiver.settimeout(2)
+    daemon.connections[address] = sender
+    handler = threading.Thread(
+        target=daemon.handle_connection, args=(sender, address), daemon=True
+    )
+    handler.start()
+    try:
+        daemon.send_probe(address, sender)
+        prompt = json.loads(receiver.recv(16384))
+        receiver.sendall((json.dumps({**prompt, "type": "response", "hash": "bad"}) + "\n").encode())
+        handler.join(timeout=2)
+
+        [outage] = history.outages(86400)
+        assert (outage["peer"], outage["reason"], outage["ongoing"]) == ("Office", "corrupt", True)
+        stats = history.stats(["Office"], 86400)[0]
+        assert (stats["successes"], stats["failures"]) == (0, 1)
+    finally:
+        daemon.running = False
+        receiver.close()
+        sender.close()
+        handler.join(timeout=2)
+
+
+def test_refused_connection_opens_a_classified_outage() -> None:
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    address = probe.getsockname()
+    probe.close()
+    history = HistoryStore()
+    daemon = TCPMeshDaemon(
+        "127.0.0.1", 0, [address], MagicMock(spec=MQTTClient),
+        history=history, peer_names={address: "Office"},
+    )
+
+    daemon.connect_to_peer(*address)
+
+    [outage] = history.outages(86400)
+    assert (outage["peer"], outage["reason"], outage["ongoing"]) == ("Office", "refused", True)
+    assert history.current_outage("Office") is not None

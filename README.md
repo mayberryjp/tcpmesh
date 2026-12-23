@@ -21,6 +21,8 @@ All configuration is supplied through environment variables (set them in `docker
 | `HELLO_INTERVAL` | `300` | Positive number of seconds between steady-state application probes. |
 | `TCP_INFO_INTERVAL` | `60` | Positive number of seconds between Linux TCP socket samples. |
 | `MAX_PAYLOAD_EXPONENT` | `12` | Maximum outgoing probe size as a power of two, from `6` (64 bytes) to `16` (65,536 bytes). |
+| `HISTORY_PATH` | `/data/tcpmesh.db` | SQLite file for probe and outage history. Empty keeps history in memory only. |
+| `HISTORY_RETENTION_DAYS` | `30` | Days of probe and outage history kept (1–365); also the longest query window. |
 | `LOG_LEVEL` | `INFO` | Logging level. |
 | `API_ADDRESS` | `0.0.0.0` | Status API bind address. |
 | `API_PORT` | `8080` | Status API listen port. |
@@ -66,15 +68,28 @@ connection closes. Socket metrics are published as retained JSON to
 Home Assistant sensors are discovered from that shared topic. A retained MQTT
 sample can remain stale if the daemon stops unexpectedly.
 
-## Status API
+## Status API and dashboard
 
-An HTTP status API serves the most recent per-peer values. Entity names come
-from each peer's configured name.
+The status API and web dashboard share `API_PORT`. Entity names come from each
+peer's configured name.
 
 | Path | Format | Description |
 | --- | --- | --- |
-| `/` or `/status` | JSON | Structured per-peer values plus a flat `indicators` map. |
+| `/` | HTML or JSON | The [web dashboard](#web-dashboard) for browsers (`Accept: text/html`); the same JSON as `/status` for any other client. |
+| `/status` | JSON | Structured per-peer values, the current outage and last failure, plus a flat `indicators` map. |
 | `/status.txt` | text | One keyword line per value, e.g. `farm_status: OK`. |
+| `/stats` | JSON | Probe counts, latency percentiles, success rate, and uptime per peer over a rolling window. |
+| `/outages` | JSON | Recorded outages with their classified cause, newest first. |
+| `/history` | JSON | Latency percentiles and failure counts in time buckets, for charts. |
+
+`/stats`, `/outages`, and `/history` accept `?window=` (a number plus `m`, `h`,
+or `d`, e.g. `90m`, `24h`, `7d`; default and maximum `HISTORY_RETENTION_DAYS`)
+and `?peer=<name>`. `/outages` also accepts `?limit=` (default 100, maximum
+1000) and reports `truncated` when the limit cut the list. `/history` also
+accepts `?bucket=` (e.g. `1h`; default about a 120th of the window, at least five
+minutes; at most 2000 buckets), with buckets aligned to multiples of their size.
+Invalid values return a JSON `{"error": ...}` with status 400, or 404 for an
+unknown peer.
 
 The JSON response looks like:
 
@@ -89,6 +104,8 @@ The JSON response looks like:
       "latency_ms": 47,
       "disconnect_count": 2,
       "last_update": 1690000000.0,
+      "outage": null,
+      "last_failure": { "reason": "reset", "time": 1689990000.0 },
       "tcp_info": {
         "rtt_ms": 45.2,
         "rtt_variation_ms": 3.1,
@@ -120,11 +137,77 @@ Office_status: OK
 Office_connected: true
 Office_latency_ms: 47
 Office_disconnect_count: 2
+Office_last_failure: reset
 Office_tcp_info_rtt_ms: 45.2
 Office_tcp_info_total_retransmissions: 5
 ```
 
 `<name>_status` is `OK` when the peer is connected and `FAIL` otherwise.
+`outage` is the outage in progress (or `null`), and `last_failure` is the most
+recent classified failure, or `null` if none is recorded.
+
+### History, outages, and failure classification
+
+Every probe result is stored for `HISTORY_RETENTION_DAYS` (default 30) in the
+SQLite file at `HISTORY_PATH`, so history survives restarts. The compose files
+mount a `tcpmesh-data` volume at `/data` for this; without a volume the history
+lasts only as long as the container. If the file cannot be opened, the daemon
+logs a warning and keeps history in memory instead.
+
+`/stats` reports, per peer and window, `probes`, `successes`, `failures`,
+`success_rate`, `uptime_percent`, `outages`, `downtime_seconds`,
+`outages_by_reason`, and `latency_ms` with `min`, `avg`, `max`, `p50`, `p90`,
+`p95`, and `p99`. Percentiles use linear interpolation over successful probes
+only, so they reflect the sampling rate (`HELLO_INTERVAL`) and the randomized
+payload sizes. Uptime is measured from the first recorded data when the window
+is longer than the history collected so far.
+
+An outage starts at the first failure after a healthy period (or at startup if
+the peer is unreachable) and ends at the next verified probe echo. Each outage
+records the first cause (`reason`), the most recent (`last_reason`), and the
+number of failed attempts. An outage still open when the daemon stops is closed
+at its last recorded failure and marked `interrupted`.
+
+Failures are classified as:
+
+| Reason | Meaning |
+| --- | --- |
+| `refused` | Host reachable, but nothing is listening on the port. |
+| `unreachable` | No route to the host, or the network is down. |
+| `connect_timeout` | Connection attempts went unanswered (firewall drop or host off). |
+| `probe_timeout` | Connected, but no echo arrived within ten seconds. |
+| `keepalive_timeout` | An established connection died silently and TCP keepalive gave up. |
+| `reset` | The peer or a middlebox reset the connection. |
+| `closed` | The peer closed the connection cleanly. |
+| `corrupt` | The echo's hash did not match its content: data was altered in transit. |
+| `protocol` | A malformed, oversized, or unexpected message. |
+| `other` | Any other error. |
+
+### Web dashboard
+
+Open `http://<host>:<API_PORT>/` in a browser. The page is self-contained (no
+external requests, so it works on isolated networks), uses a dark theme, and
+refreshes every 15 seconds. Pick a 1 h, 24 h, 7 d, or 30 d
+window, and click a peer to focus the charts on it. It is built for spotting
+patterns by eye rather than reporting verdicts:
+
+- **Peers:** live state, p50/p95/p99, success rate, uptime, and last failure.
+- **Compare over time:** one latency chart, in milliseconds or relative to each
+  peer's own norm (so a slowdown on one peer stands out from the others), with a
+  heat strip per peer underneath on the same time axis. Strip colour shows how
+  slow each period was against that peer's norm, and bars mark outages in the
+  colour of their cause. Hovering shows every peer at that moment. If all peers
+  slow or drop together the cause is likely local to this site; if only one does,
+  look at that path.
+- **Time-of-day patterns:** disconnects by hour of day and by weekday, a day by
+  hour downtime calendar (the number in a cell is how many peers were down), and
+  typical latency by hour of day per peer. A tall bar, a vertical stripe, or an
+  amber column at the same hour points to something recurring. Hours use your
+  browser's time zone; switch to UTC to compare sites. These need several days of
+  history, so use 7 d or 30 d.
+- **Outages:** causes and the full outage history.
+
+The URL hash keeps the view and can be shared, e.g. `/#7d/Office?mode=rel&tz=utc`.
 
 ## Local runbook
 

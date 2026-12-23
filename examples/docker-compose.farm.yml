@@ -16,3 +16,8 @@ services:
       PEERS: Office=10.2.10.2:55555,House=10.1.10.2:55555,Azure=192.168.4.4:55555,Codex=10.2.10.3:55555,Quant=10.2.10.4:55555
       HELLO_INTERVAL: "300"
       LOG_LEVEL: INFO
+    volumes:
+      - tcpmesh-data:/data
+
+volumes:
+  tcpmesh-data:

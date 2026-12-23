@@ -26,6 +26,10 @@ class Settings(BaseSettings):
         12, ge=MIN_PAYLOAD_EXPONENT, le=MAX_SUPPORTED_PAYLOAD_EXPONENT,
         validation_alias="MAX_PAYLOAD_EXPONENT",
     )
+    history_path: str = Field("/data/tcpmesh.db", validation_alias="HISTORY_PATH")
+    history_retention_days: int = Field(
+        30, ge=1, le=365, validation_alias="HISTORY_RETENTION_DAYS"
+    )
     log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
     api_address: str = Field("0.0.0.0", validation_alias="API_ADDRESS")  # nosec B104
     api_port: int = Field(8080, validation_alias="API_PORT")

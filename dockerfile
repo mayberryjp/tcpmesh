@@ -11,8 +11,12 @@ COPY src ./src
 RUN pip install --no-cache-dir --upgrade pip \
  && pip install --no-cache-dir .
 
-RUN useradd -m appuser
+RUN useradd -m appuser \
+ && mkdir /data \
+ && chown appuser /data
 USER appuser
+
+VOLUME ["/data"]
 
 EXPOSE 55555
 EXPOSE 8080
