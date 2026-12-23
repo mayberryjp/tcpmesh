@@ -7,8 +7,9 @@ import time
 from unittest.mock import MagicMock, call
 
 import pytest
+from pydantic import ValidationError
 
-from tcpmesh.config import settings
+from tcpmesh.config import Settings, settings
 from tcpmesh.mesh import (
     MQTTClient,
     MessageHandler,
@@ -16,10 +17,40 @@ from tcpmesh.mesh import (
 )
 
 
+def test_payload_exponent_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("MAX_PAYLOAD_EXPONENT", raising=False)
+    assert Settings().max_payload_exponent == 12
+    for value in ("6", "16"):
+        monkeypatch.setenv("MAX_PAYLOAD_EXPONENT", value)
+        assert Settings().max_payload_exponent == int(value)
+    for value in ("5", "17", "invalid"):
+        monkeypatch.setenv("MAX_PAYLOAD_EXPONENT", value)
+        with pytest.raises(ValidationError):
+            Settings()
+
+
+@pytest.mark.parametrize("maximum", [6, 12, 16])
+def test_each_probe_selects_an_exponent_within_configured_range(
+    monkeypatch: pytest.MonkeyPatch, maximum: int
+) -> None:
+    monkeypatch.setattr(settings, "max_payload_exponent", maximum)
+    choose_exponent = MagicMock(side_effect=[6, maximum, 6])
+    monkeypatch.setattr("tcpmesh.mesh.random.randint", choose_exponent)
+    handler = MessageHandler()
+
+    prompts = [handler.create_prompt_message() for _ in range(3)]
+
+    assert [len(prompt["content"].encode("utf-8")) for prompt in prompts] == [
+        64, 2 ** maximum, 64
+    ]
+    assert choose_exponent.call_args_list == [call(6, maximum)] * 3
+
+
 @pytest.mark.parametrize("exponent", [6, 10, 16])
 def test_generated_probe_is_echoed_with_hash(
     monkeypatch: pytest.MonkeyPatch, exponent: int
 ) -> None:
+    monkeypatch.setattr(settings, "max_payload_exponent", 12)
     monkeypatch.setattr("tcpmesh.mesh.random.randint", lambda _minimum, _maximum: exponent)
     handler = MessageHandler()
     prompt = handler.create_prompt_message()

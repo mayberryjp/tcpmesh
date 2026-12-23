@@ -14,4 +14,5 @@ services:
       LOCAL_SITE_NAME: Farm
       PEERS: Office=192.168.150.2:55554
       HELLO_INTERVAL: "300"
+      MAX_PAYLOAD_EXPONENT: "12"
       LOG_LEVEL: INFO

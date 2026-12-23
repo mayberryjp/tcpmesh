@@ -14,7 +14,7 @@ from typing import Any
 
 import paho.mqtt.client as mqtt
 
-from tcpmesh.config import settings
+from tcpmesh.config import MAX_SUPPORTED_PAYLOAD_EXPONENT, MIN_PAYLOAD_EXPONENT, settings
 from tcpmesh.logging import get_logger
 from tcpmesh.status import StatusRegistry
 from tcpmesh.tcp_info import METRICS, TCPMetrics, empty_metrics, read_tcp_info, supported
@@ -41,10 +41,8 @@ ENTITIES = {
     },
 }
 
-MIN_PAYLOAD_EXPONENT = 6
-MAX_PAYLOAD_EXPONENT = 16
 MIN_PAYLOAD_BYTES = 2 ** MIN_PAYLOAD_EXPONENT
-MAX_PAYLOAD_BYTES = 2 ** MAX_PAYLOAD_EXPONENT
+MAX_PAYLOAD_BYTES = 2 ** MAX_SUPPORTED_PAYLOAD_EXPONENT
 CONNECT_TIMEOUT = 3
 RECONNECT_INTERVAL = 1
 PROBE_TIMEOUT = 10
@@ -255,7 +253,7 @@ class MessageHandler:
     @staticmethod
     def create_prompt_message() -> dict[str, str]:
         """Create a randomly sized ASCII probe and its SHA-256 digest."""
-        exponent = random.randint(MIN_PAYLOAD_EXPONENT, MAX_PAYLOAD_EXPONENT)  # nosec B311
+        exponent = random.randint(MIN_PAYLOAD_EXPONENT, settings.max_payload_exponent)  # nosec B311
         size = 2 ** exponent
         content = "".join(random.choices(string.ascii_letters + string.digits, k=size))  # nosec B311
         return {

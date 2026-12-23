@@ -20,6 +20,7 @@ All configuration is supplied through environment variables (set them in `docker
 | `PEERS` | `peer1=192.168.49.80:55555` | Comma-separated `Name=IP:PORT` peers. |
 | `HELLO_INTERVAL` | `300` | Positive number of seconds between steady-state application probes. |
 | `TCP_INFO_INTERVAL` | `60` | Positive number of seconds between Linux TCP socket samples. |
+| `MAX_PAYLOAD_EXPONENT` | `12` | Maximum outgoing probe size as a power of two, from `6` (64 bytes) to `16` (65,536 bytes). |
 | `LOG_LEVEL` | `INFO` | Logging level. |
 | `API_ADDRESS` | `0.0.0.0` | Status API bind address. |
 | `API_PORT` | `8080` | Status API listen port. |
@@ -27,7 +28,10 @@ All configuration is supplied through environment variables (set them in `docker
 ## Peer monitoring
 
 Each outgoing connection immediately sends a randomly generated ASCII payload
-whose size is a power of two from 64 to 65,536 bytes, with its SHA-256 hash.
+with its SHA-256 hash. For each probe, an exponent is chosen randomly from 6
+through `MAX_PAYLOAD_EXPONENT` inclusive, and the payload is generated with
+exactly 2 to that power bytes. By default sizes range from 64 to 4,096 bytes.
+Peers accept probes up to 65,536 bytes regardless of their outgoing limit.
 The JSON framing and metadata add extra bytes on the wire. The peer validates
 and echoes both; the sender checks the hash and probe ID before reporting the
 connection as healthy.

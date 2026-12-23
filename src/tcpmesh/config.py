@@ -4,6 +4,10 @@ from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+MIN_PAYLOAD_EXPONENT = 6
+MAX_SUPPORTED_PAYLOAD_EXPONENT = 16
+
+
 class Settings(BaseSettings):
     """Runtime configuration sourced from environment variables."""
 
@@ -18,6 +22,10 @@ class Settings(BaseSettings):
     local_site_name: str = Field("local", validation_alias="LOCAL_SITE_NAME")
     hello_interval: int = Field(300, gt=0, validation_alias="HELLO_INTERVAL")
     tcp_info_interval: int = Field(60, gt=0, validation_alias="TCP_INFO_INTERVAL")
+    max_payload_exponent: int = Field(
+        12, ge=MIN_PAYLOAD_EXPONENT, le=MAX_SUPPORTED_PAYLOAD_EXPONENT,
+        validation_alias="MAX_PAYLOAD_EXPONENT",
+    )
     log_level: str = Field("INFO", validation_alias="LOG_LEVEL")
     api_address: str = Field("0.0.0.0", validation_alias="API_ADDRESS")  # nosec B104
     api_port: int = Field(8080, validation_alias="API_PORT")
