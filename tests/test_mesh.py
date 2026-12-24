@@ -30,6 +30,36 @@ def test_payload_exponent_setting(monkeypatch: pytest.MonkeyPatch) -> None:
             Settings()
 
 
+def test_tcp_keepalive_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TCP_KEEPALIVE_IDLE", raising=False)
+    monkeypatch.delenv("TCP_KEEPALIVE_INTERVAL", raising=False)
+    monkeypatch.delenv("TCP_KEEPALIVE_COUNT", raising=False)
+    defaults = Settings()
+    assert (
+        defaults.tcp_keepalive_idle,
+        defaults.tcp_keepalive_interval,
+        defaults.tcp_keepalive_count,
+    ) == (30, 3, 3)
+
+    monkeypatch.setenv("HELLO_INTERVAL", "600")
+    derived = Settings()
+    assert (
+        derived.tcp_keepalive_idle,
+        derived.tcp_keepalive_interval,
+        derived.tcp_keepalive_count,
+    ) == (60, 6, 3)
+
+    monkeypatch.setenv("TCP_KEEPALIVE_IDLE", "300")
+    monkeypatch.setenv("TCP_KEEPALIVE_INTERVAL", "30")
+    monkeypatch.setenv("TCP_KEEPALIVE_COUNT", "5")
+    configured = Settings()
+    assert (configured.tcp_keepalive_idle, configured.tcp_keepalive_interval, configured.tcp_keepalive_count) == (
+        300,
+        30,
+        5,
+    )
+
+
 @pytest.mark.parametrize("maximum", [6, 12, 16])
 def test_each_probe_selects_an_exponent_within_configured_range(
     monkeypatch: pytest.MonkeyPatch, maximum: int

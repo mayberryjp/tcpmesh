@@ -20,6 +20,9 @@ All configuration is supplied through environment variables (set them in `docker
 | `PEERS` | `peer1=192.168.49.80:55555` | Comma-separated `Name=IP:PORT` peers. |
 | `HELLO_INTERVAL` | `300` | Positive number of seconds between steady-state application probes. |
 | `TCP_INFO_INTERVAL` | `60` | Positive number of seconds between Linux TCP socket samples. |
+| `TCP_KEEPALIVE_IDLE` | `HELLO_INTERVAL / 10` | Seconds a TCP connection must be idle before keepalive probes start; minimum 1. |
+| `TCP_KEEPALIVE_INTERVAL` | `HELLO_INTERVAL / 100` | Seconds between TCP keepalive probes; minimum 1. |
+| `TCP_KEEPALIVE_COUNT` | `3` | Failed TCP keepalive probes before the connection is considered dead. |
 | `MAX_PAYLOAD_EXPONENT` | `12` | Maximum outgoing probe size as a power of two, from `6` (64 bytes) to `16` (65,536 bytes). |
 | `HISTORY_PATH` | `/data/tcpmesh.db` | SQLite file for probe and outage history. Empty keeps history in memory only. |
 | `HISTORY_RETENTION_DAYS` | `30` | Days of probe and outage history kept (1–365); also the longest query window. |

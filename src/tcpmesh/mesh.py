@@ -426,7 +426,11 @@ class TCPMeshDaemon:
         """Enable TCP keepalive; use short detection intervals where supported."""
         try:
             client_socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
-            for name, value in (("TCP_KEEPIDLE", 10), ("TCP_KEEPINTVL", 3), ("TCP_KEEPCNT", 3)):
+            for name, value in (
+                ("TCP_KEEPIDLE", settings.tcp_keepalive_idle or 1),
+                ("TCP_KEEPINTVL", settings.tcp_keepalive_interval or 1),
+                ("TCP_KEEPCNT", settings.tcp_keepalive_count),
+            ):
                 option = getattr(socket, name, None)
                 if option is None:
                     self.logger.warning("TCP keepalive option %s is unavailable", name)
