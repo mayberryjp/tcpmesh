@@ -232,7 +232,6 @@ footer a:hover { color: var(--fg); text-decoration: underline; }
 const PALETTE = ["#38bdf8", "#a78bfa", "#34d399", "#fbbf24", "#f472b6", "#fb923c", "#2dd4bf", "#818cf8"];
 const WINDOWS = [["1h", 3600], ["24h", 86400], ["7d", 604800], ["30d", 2592000]];
 const WSECS = Object.fromEntries(WINDOWS);
-const REFRESH_MS = 15000;
 const CAUSES = {
   refused:           ["Connection refused",   "Host reachable but nothing is listening", "#f87171"],
   unreachable:       ["Unreachable",          "No route to the host or network down",    "#fb923c"],
@@ -789,7 +788,6 @@ if (hashParams.get("mode") === "rel") state.mode = "rel";
 if (hashParams.get("tz") === "utc") state.tz = "utc";
 segment($("windows"), WINDOWS.map(([label]) => [label, label]), state.window, setWindow);
 refresh();
-setInterval(refresh, REFRESH_MS);
 setInterval(renderLive, 1000);
 </script>
 </body>
