@@ -103,8 +103,10 @@ module, and configure the card as described above. Copy updates again when the
 file changes.
 
 Each peer needs a `name` and a connectivity `binary_sensor` in `connection`;
-`latency` and `disconnects` are optional `sensor` entities. For example, Farm's
-existing entities use a different naming pattern:
+`latency` and `disconnects` are optional `sensor` entities. `history_hours`
+sets the number of hours shown in the connection history bars (1–168, default
+24); set it to `0` to hide them. For example, Farm's existing entities use a
+different naming pattern:
 
 ```yaml
 type: custom:tcpmesh-card
@@ -121,6 +123,10 @@ entities appear as unknown, not connected. Missing entity IDs are reported on th
 card. Latency summaries use available readings from connected peers only; a
 disconnect total is marked partial when not every peer has a valid count.
 Disconnect counts reset when the daemon restarts.
+
+The history bars show connected, disconnected, and unknown periods for each
+peer. History comes from Home Assistant's recorder, so connection entities
+must not be excluded from it and the available period depends on its retention.
 
 ## Status API and dashboard
 

@@ -1,5 +1,6 @@
 type: custom:tcpmesh-card
 site: Office
+history_hours: 24
 peers:
   - name: Azure
     connection: binary_sensor.connection_from_office_to_azure_connection_from_office_to_azure

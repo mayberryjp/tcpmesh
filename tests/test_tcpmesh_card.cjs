@@ -64,6 +64,34 @@ test("distinguishes unknown and disconnected peers and excludes stale latency", 
   assert.equal(result.missing[0], "binary_sensor.missing");
 });
 
+const HOUR = 3600000;
+const rows = (segments) => Array.from(segments, (s) => [s.status, s.from / HOUR, s.to / HOUR]);
+
+test("builds history segments, keeping brief drops and unrecorded gaps", () => {
+  const history = [
+    { s: "on", lu: 3600 },
+    { s: "on", lu: 7200 },
+    { s: "off", lu: 10800 },
+    { s: "on", lu: 10801 },
+    { s: "unavailable", lu: 14400 },
+  ];
+  assert.deepEqual(rows(Card.segments(history, undefined, 0, 5 * HOUR)), [
+    ["unknown", 0, 1],
+    ["connected", 1, 3],
+    ["disconnected", 3, 10801 / 3600],
+    ["connected", 10801 / 3600, 4],
+    ["unknown", 4, 5],
+  ]);
+});
+
+test("extends history with a newer live state", () => {
+  const current = { state: "off", last_changed: new Date(3 * HOUR).toISOString() };
+  assert.deepEqual(rows(Card.segments([{ s: "on", lu: 0 }], current, HOUR, 4 * HOUR)), [
+    ["connected", 1, 3],
+    ["disconnected", 3, 4],
+  ]);
+});
+
 test("rejects invalid numbers and incomplete card configuration", () => {
   for (const value of ["", "unknown", "unavailable", "-1", "Infinity", undefined]) {
     assert.equal(Card.number(value), null);
@@ -74,4 +102,9 @@ test("rejects invalid numbers and incomplete card configuration", () => {
     site: "Farm",
     peers: [{ name: "Azure", connection: "sensor.wrong" }],
   }), /binary_sensor/);
+  assert.throws(() => card.setConfig({
+    site: "Farm",
+    peers: [{ name: "Azure", connection: "binary_sensor.a" }],
+    history_hours: 500,
+  }), /history_hours/);
 });
