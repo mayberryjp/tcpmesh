@@ -71,6 +71,57 @@ connection closes. Socket metrics are published as retained JSON to
 Home Assistant sensors are discovered from that shared topic. A retained MQTT
 sample can remain stale if the daemon stops unexpectedly.
 
+## Home Assistant mesh card
+
+The optional [mesh card](tcpmesh-card.js) shows connections from one site.
+Each card explicitly maps its peers to Home Assistant entity IDs, so sites can
+have different peers or entity naming conventions. It has no site dropdown or
+additional custom-card dependencies.
+
+### Install with HACS
+
+1. In HACS, open the three-dot menu, select **Custom repositories**, and add
+   `https://github.com/mayberryjp/tcpmesh` as a **Dashboard** repository.
+2. Find **TCP Mesh Card** in HACS and select **Download**. HACS normally adds
+   the resource automatically; if it does not, add
+   `/hacsfiles/tcpmesh/tcpmesh-card.js` as a JavaScript module in
+   **Settings → Dashboards → Resources**. Remove any older resource for this
+   card to avoid loading it twice.
+3. Add a manual dashboard card using [the Office example](ha/tcpmesh-card.example.yaml),
+   and change the site, peers, and entity IDs for that Home Assistant instance.
+
+After an update is pushed, let HACS detect it or select **Update information**,
+then download or **Redownload** the updated version and reload the dashboard.
+Updating information alone does not download the card. If releases exist, select
+the default branch when you need changes newer than the latest release.
+
+### Manual installation
+
+Alternatively, copy `tcpmesh-card.js` to `www/tcpmesh-card.js` in the Home
+Assistant configuration directory, add `/local/tcpmesh-card.js` as a JavaScript
+module, and configure the card as described above. Copy updates again when the
+file changes.
+
+Each peer needs a `name` and a connectivity `binary_sensor` in `connection`;
+`latency` and `disconnects` are optional `sensor` entities. For example, Farm's
+existing entities use a different naming pattern:
+
+```yaml
+type: custom:tcpmesh-card
+site: Farm
+peers:
+  - name: Office
+    connection: binary_sensor.connection_from_farm_to_office
+    latency: sensor.latency_from_farm_to_office
+    disconnects: sensor.disconnects_from_farm_to_office
+```
+
+Add an entry for each peer you want displayed. Missing or unavailable connection
+entities appear as unknown, not connected. Missing entity IDs are reported on the
+card. Latency summaries use available readings from connected peers only; a
+disconnect total is marked partial when not every peer has a valid count.
+Disconnect counts reset when the daemon restarts.
+
 ## Status API and dashboard
 
 The status API and web dashboard share `API_PORT`. Entity names come from each

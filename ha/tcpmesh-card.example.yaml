@@ -1,0 +1,23 @@
+type: custom:tcpmesh-card
+site: Office
+peers:
+  - name: Azure
+    connection: binary_sensor.connection_from_office_to_azure_connection_from_office_to_azure
+    latency: sensor.connection_from_office_to_azure_latency_from_office_to_azure
+    disconnects: sensor.connection_from_office_to_azure_disconnects_from_office_to_azure
+  - name: Codex
+    connection: binary_sensor.connection_from_office_to_codex_connection_from_office_to_codex
+    latency: sensor.connection_from_office_to_codex_latency_from_office_to_codex
+    disconnects: sensor.connection_from_office_to_codex_disconnects_from_office_to_codex
+  - name: Farm
+    connection: binary_sensor.connection_from_office_to_farm_connection_from_office_to_farm
+    latency: sensor.connection_from_office_to_farm_latency_from_office_to_farm
+    disconnects: sensor.connection_from_office_to_farm_disconnects_from_office_to_farm
+  - name: House
+    connection: binary_sensor.connection_from_office_to_house_connection_from_office_to_house
+    latency: sensor.connection_from_office_to_house_latency_from_office_to_house
+    disconnects: sensor.connection_from_office_to_house_disconnects_from_office_to_house
+  - name: Quant
+    connection: binary_sensor.connection_from_office_to_quant_connection_from_office_to_quant
+    latency: sensor.connection_from_office_to_quant_latency_from_office_to_quant
+    disconnects: sensor.connection_from_office_to_quant_disconnects_from_office_to_quant
